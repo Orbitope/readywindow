@@ -395,7 +395,7 @@
   <p>Knowing that a burger takes 7.4 minutes on an empty grill is only half the answer. During dinner, two hidden things change minute by minute:</p>
   <ol>
     <li><b>The line already ahead of you.</b> Even without a camera in the kitchen, the register knows every order that came in recently and has not been tapped finished yet. ReadyWindow replays those open orders across virtual grill, fryer, and cold slots (assuming 5 grill, 5 fryer, and 3 cold spots) to estimate how long a new order will wait before a cook starts it.</li>
-    <li><b>How fast the crew is moving right now.</b> Suppose a cook walks out mid-shift and kitchen speed drops to 52% of normal. Nobody types that into the register. We represent the pace as a single <b>speed multiplier</b> (100% is normal speed, 50% is half speed). Each time an order finishes slower than expected, or sits open past its expected finish time, a <b>Kalman filter</b> nudges that speed estimate down. A Kalman filter is just a running update that weighs new evidence against normal drift: when one slow ticket arrives it moves a little, and when several slow tickets arrive together it moves a lot.</li>
+    <li><b>How fast the crew is moving right now.</b> Suppose a cook walks out mid-shift and kitchen speed drops to 52% of normal. Nobody types that into the register. We represent the pace as a single <b>speed multiplier</b> (100% is normal speed, 50% is half speed). Each time an order finishes slower than expected, or sits open past its expected finish time, a <b>Kalman filter</b> nudges that speed estimate down. A Kalman filter is a running update that weighs new evidence against normal drift: when one slow ticket arrives it moves a little, and when several slow tickets arrive together it moves a lot.</li>
   </ol>
   <p>You cannot spot a cook walking out the instant it happens. Until orders sit overdue or finish late, the register looks normal. During the first 18 minutes after a 52% walkout below, ReadyWindow's error spikes to <b>16.17 minutes</b> (better than the rolling average's 24.25m, but far behind a hypothetical kitchen with live staffing sensors at 3.05m).</p>
   <p>Click any dot in the bottom panel to inspect one order: what was ordered, how long it waited on each station, and which piece caused the prediction to miss.</p>
@@ -434,7 +434,7 @@
     <li><b>P80</b>: 80% of orders finish on or before this time, and 20% finish late.</li>
     <li><b>P95</b>: 95% of orders finish on or before this time, leaving only the slowest 5% late.</li>
   </ul>
-  <p>If you quote P50, half your delivery drivers arrive before the bag is sealed. Usually a driver waiting one extra minute in the lobby costs more than a sealed bag sitting one extra minute on the pickup rack. Let <code>λ</code> be how many times worse a minute of driver wait is than a minute of food waiting on the rack. The loss function is <code>λ · (driver wait) + (food on rack)</code>, and the percentile that minimizes total cost is simply <code>λ / (λ + 1)</code>.</p>
+  <p>If you quote P50, half your delivery drivers arrive before the bag is sealed. Usually a driver waiting one extra minute in the lobby costs more than a sealed bag sitting one extra minute on the pickup rack. Let <code>λ</code> be how many times worse a minute of driver wait is than a minute of food waiting on the rack. The loss function is <code>λ · (driver wait) + (food on rack)</code>, and the percentile that minimizes total cost is <code>λ / (λ + 1)</code>.</p>
   <p>So if a waiting driver is <b>4 times worse</b> than food on the rack (<code>λ = 4</code>), you should quote <code>4 / 5 = 80%</code> (<b>P80</b>). On the Friday rush at <code>λ = 4</code>, ReadyWindow at P80 leaves 22.2% of deliveries late, averaging 0.84m of driver wait and 3.61m on the rack, for a total weighted cost of 6.99. The rolling average at P80 roughly doubles both errors at 1.68m driver wait and 6.83m on the rack (weighted cost 13.56), because its lagging swings force a bigger cushion while still missing sudden rushes. A kitchen with live staffing sensors reaches 5.70.</p>
 </section>
 
@@ -500,7 +500,7 @@
 <section class="beat">
   <div class="eyebrow">Step 7 · Full scorecard and limits</div>
   <h2>How all six estimators compare, and where ours breaks.</h2>
-  <p>Now that every piece is on the table, here is the full comparison across six simulated nights. ReadyWindow is tested twice: once starting cold on Day 1 (zero past orders), and once warmed up with 14 days of nightly history. I also included two simple baselines alongside the rolling average: a fixed 16-minute quote, and an item-sum rule that learns rough dish averages and adds them together (ignoring parallel stations and lines).</p>
+  <p>Here is the full comparison across six simulated nights. ReadyWindow is tested twice: once starting cold on Day 1 (zero past orders), and once warmed up with 14 days of nightly history. I also included two simple baselines alongside the rolling average: a fixed 16-minute quote, and an item-sum rule that learns rough dish averages and adds them together (ignoring parallel stations and lines).</p>
 </section>
 
 <div class="tbl-wrap">
@@ -595,14 +595,14 @@
   </div>
   <svg id="bench_svg" class="chart" viewBox="0 0 880 330" role="img" aria-label="Full comparison of six estimators showing overall average error, first-18-minute slowdown error, rolling error over orders, and percentile calibration."></svg>
   <div class="draws" id="bench_draws"></div>
-  <figcaption class="cap">Notice how on the percentile check, ReadyWindow stays close to the diagonal line on clean nights, while a fixed 16-minute quote falls well below it during rushes.</figcaption>
+  <figcaption class="cap">On the percentile check, ReadyWindow stays close to the diagonal line on clean nights, while a fixed 16-minute quote falls well below it during rushes.</figcaption>
 </figure>
 
 <section class="beat" style="padding-top:3vh">
   <h2>Four places this still falls short.</h2>
   <ul>
     <li><b>Walkout detection lag.</b> When kitchen speed drops to 52% mid-shift, live sensors know right away (3.05m error over the first 18 minutes). ReadyWindow hits 16.17m (better than rolling average at 24.25m, but still rough) because an order log cannot notice a missing cook until orders run late.</li>
-    <li><b>More history does not fix wrong menu tags.</b> When diner-facing categories mix fast and slow dishes, ~15% of station tags point to the wrong station, and the kitchen actually runs 4/4/3 cooks instead of the assumed 5/5/3, dish error climbs from 0.67m to 1.92m and 90% range coverage drops to 60.3%. Even at 30 days (2,544 training orders), dish error stays at 1.78m and shift error stays at 6.08m.</li>
+    <li><b>More history does not fix wrong menu tags.</b> When diner-facing categories mix fast and slow dishes, ~15% of station tags point to the wrong station, and the kitchen runs 4/4/3 cooks instead of the assumed 5/5/3, dish error climbs from 0.67m to 1.92m and 90% range coverage drops to 60.3%. Even at 30 days (2,544 training orders), dish error stays at 1.78m and shift error stays at 6.08m.</li>
     <li><b>Cold-station batching gets ignored on Day 1.</b> On a single shift starting from zero history, grill and fryer finish last on almost every multi-item ticket. So grill batching moves to 0.36 (truth 0.30, 8 tickets) and fryer moves to 0.48 (truth 0.42, 4 tickets), while cold prep gets 0 tickets and stays stuck at the 0.45 starting guess (truth 0.72).</li>
     <li><b>Outlier flags miss moderate late taps.</b> Heavy-tailed weights keep dish averages from shifting wildly on extreme forgotten taps, but they only flag 33% to 52% of bad or refire orders (precision 19% to 56%). A 2.5-minute late tap looks a lot like normal cooking spread.</li>
   </ul>
@@ -1063,7 +1063,7 @@
       return (it.quantity > 1 ? it.quantity + '× ' : '') + esc(itemNames[it.itemId] || it.itemId) + esc(mods);
     }).join(' · ');
 
-    var badge = order.isLateAtQuote ? '<span class="tag no">Late vs. P80 quote</span>' : '<span class="tag ok">On time vs. P80 quote</span>';
+    var badge = order.isLateAtQuote ? '<span class="tag no">Late vs. quote</span>' : '<span class="tag ok">On time vs. quote</span>';
     if (gt.refireAddedMin > 0.5) badge = '<span class="tag no">Refire +' + gt.refireAddedMin.toFixed(1) + 'm</span>';
 
     var stCards = E.STATION_ORDER.map(function (st) {
@@ -1097,8 +1097,8 @@
         '<div class="insp-items">' + itemsText + '</div>' +
         '<div style="font-size:11px;color:var(--text-muted);font-variant-numeric:tabular-nums">' +
           'Actual <b style="color:var(--text-bright)">' + order.actualDurationMin.toFixed(1) + 'm</b> · ' +
-          'Our middle guess (P50) <b style="color:var(--amber-bright)">' + fc.p50.toFixed(1) + 'm</b> · ' +
-          'Safe quote (P80) <b style="color:var(--amber-bright)">' + fc.p80.toFixed(1) + 'm</b></div>' +
+          'Middle guess <b style="color:var(--amber-bright)">' + fc.p50.toFixed(1) + 'm</b> · ' +
+          'Safer 80% quote <b style="color:var(--amber-bright)">' + fc.p80.toFixed(1) + 'm</b></div>' +
         '<div class="insp-st-grid">' + stCards + '</div>' +
       '</div>' +
       '<div>' +
