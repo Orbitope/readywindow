@@ -1,0 +1,1409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-KG3409EZDQ"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag() { dataLayer.push(arguments); }
+  gtag('js', new Date());
+  gtag('config', 'G-KG3409EZDQ');
+</script>
+
+<title>When Will the Food Actually Be Ready?</title>
+<meta name="description" content="Predicting restaurant order readiness from POS arrival and bump logs alone, without manual cook timers or live headcount. A discrete-event kitchen simulator paired with a hierarchical Bayesian and queueing model. Runs live in your browser.">
+<meta property="og:title" content="When Will the Food Actually Be Ready?">
+<meta property="og:description" content="A kitchen simulator and zero-config Bayesian queueing estimator built from POS arrival and bump timestamps alone. Cuts Friday rush error from 7.02m to 3.29m and keeps queues bounded, with honest notes on where it breaks. Runs live in your browser.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://orbitope.com/readywindow/">
+<meta property="og:image" content="https://orbitope.com/readywindow/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://orbitope.com/readywindow/">
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@type": "Article", "headline": "When Will the Food Actually Be Ready?", "description": "A kitchen simulator and zero-config Bayesian queueing estimator built from POS arrival and bump timestamps alone. Cuts Friday rush error from 7.02m to 3.29m and keeps queues bounded, with honest notes on where it breaks. Runs live in your browser.", "image": "https://orbitope.com/readywindow/og.png", "url": "https://orbitope.com/readywindow/", "datePublished": "2026-12-28", "author": {"@type": "Person", "name": "Matthew Burke"}, "publisher": {"@type": "Organization", "name": "Orbitope"}}
+</script>
+
+<!-- Orbitope hexagon favicon, inline so there's no extra request -->
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23111009'/%3E%3Cpolygon points='32,5 55,18.5 55,45.5 32,59 9,45.5 9,18.5' fill='none' stroke='%23E8C068' stroke-width='4.4' stroke-linejoin='round'/%3E%3Cpolygon points='32,18 43.5,24.7 43.5,39.3 32,46 20.5,39.3 20.5,24.7' fill='none' stroke='%236B7A8D' stroke-width='1.3' stroke-linejoin='round'/%3E%3C/svg%3E">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  :root{
+    --void:#111009; --surface:#1a1812; --raised:#211e17; --border:#2a2820;
+    --amber:#C49A3C; --amber-bright:#E8C068;
+    --steel:#6B7A8D; --steel-bright:#9AAABB;
+    --mauve:#9A7AB0; --sage:#7D9A6A; --terra:#C47A5A; --coral:#FF5E3A;
+    --text-bright:#EDE8DC; --text-primary:#C8C2B4; --text-muted:#6A6358;
+    --font-display:'Rajdhani',sans-serif; --font-mono:'JetBrains Mono',monospace;
+    --fig-bg:#0d0c07; --slate:#3f4a56; --border-strong:#3d3a30;
+  }
+
+  /* Accessibility mode: tokens move to a scale separated by lightness as well
+     as hue; hairlines get a 2px floor; border/text tokens rise above the
+     contrast floor. Stays in the house families — buys margin, doesn't go electric. */
+  html[data-a11y]{
+    --amber:#D9B45F; --amber-bright:#F2CF79;
+    --steel:#79BCF3; --steel-bright:#A8D2F7;
+    --mauve:#B563C6; --sage:#668442; --terra:#DB8F6D; --coral:#D45F77;
+    --slate:#4F9D99;
+    --text-muted:#A39B8C;
+    --text-primary:#DED8CA;
+    --border:#6E6959;
+    --border-strong:#837D6B;
+    --stroke-floor:2px;
+  }
+  html[data-a11y] .fig svg [stroke-width="1"],
+  html[data-a11y] .fig svg [stroke-width="1.5"],
+  html[data-a11y] .fig svg [stroke-width="0.5"],
+  html[data-a11y] .fig svg [stroke-width=".5"],
+  html[data-a11y] figure svg [stroke-width="1"],
+  html[data-a11y] figure svg [stroke-width="1.5"]{stroke-width:var(--stroke-floor)}
+
+  .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;
+    clip-path:inset(50%);white-space:nowrap;border:0}
+
+  .a11y-btn{position:fixed;top:14px;right:14px;z-index:60;display:inline-flex;align-items:center;
+    justify-content:center;gap:7px;min-height:44px;
+    font-family:var(--font-display,sans-serif);font-weight:600;font-size:11px;letter-spacing:.12em;
+    text-transform:uppercase;background:var(--surface);backdrop-filter:blur(6px);
+    color:var(--text-primary);border:1px solid var(--border-strong);border-radius:4px;
+    padding:7px 13px;cursor:pointer;transition:.2s}
+  .a11y-btn:hover{color:var(--text-bright);border-color:var(--amber)}
+  .a11y-btn:focus-visible{outline:3px solid var(--amber-bright);outline-offset:3px}
+  .a11y-btn svg{flex:none}
+  .a11y-btn .state{font-weight:700}
+  .a11y-btn .state::after{content:"OFF"}
+  .a11y-btn[aria-pressed="true"]{color:var(--amber-bright);border-color:var(--amber);
+    background:var(--raised);box-shadow:inset 0 0 0 1px var(--amber)}
+  .a11y-btn[aria-pressed="true"] .state::after{content:"ON"}
+  .a11y-btn[aria-pressed="true"] .half{transform:rotate(180deg);transform-origin:12px 12px}
+  @media(max-width:560px){.a11y-btn .txt{position:absolute;width:1px;height:1px;overflow:hidden;
+    clip-path:inset(50%)}.a11y-btn{min-width:44px;padding:8px 10px}}
+
+  html{scroll-behavior:smooth}
+  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+  body{background:var(--void);color:var(--text-primary);font-family:var(--font-mono);
+    -webkit-font-smoothing:antialiased;line-height:1.7;overflow-x:hidden}
+  body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
+    background-image:radial-gradient(circle,var(--steel-bright) 1px,transparent 1px);
+    opacity:.08;background-size:48px 48px}
+  body::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
+    background:radial-gradient(120% 120% at 50% 30%,transparent 45%,var(--void) 100%);
+    opacity:.85}
+  .wrap{position:relative;z-index:1}
+  .progress{position:fixed;top:0;left:0;height:2px;width:0;z-index:50;
+    background:linear-gradient(90deg,var(--amber),var(--amber-bright))}
+
+  .hero{min-height:94vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:80px 24px 60px}
+  .kicker{font-size:11px;letter-spacing:.3em;text-transform:uppercase;color:var(--text-muted);margin-bottom:22px}
+  .hero h1{font-family:var(--font-display);font-weight:700;font-size:clamp(36px,8vw,82px);line-height:1.02;color:var(--text-bright);max-width:15ch}
+  .hero h1 .accent{color:var(--amber-bright)}
+  .hero .sub{margin-top:24px;max-width:62ch;font-size:14px;color:var(--text-muted);line-height:1.75}
+  .hero .sub b{color:var(--text-primary);font-weight:500}
+  .scroll-cue{margin-top:46px;font-size:11px;letter-spacing:.2em;color:var(--text-muted);text-transform:uppercase;animation:bob 2s ease-in-out infinite}
+  @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(6px)}}
+  @media (prefers-reduced-motion:reduce){.scroll-cue{animation:none}}
+
+  .beat{max-width:680px;margin:0 auto;padding:11vh 24px 3vh}
+  .beat .eyebrow{font-size:11px;letter-spacing:.28em;text-transform:uppercase;color:var(--amber);margin-bottom:18px}
+  .beat .eyebrow.win{color:var(--sage)}
+  .beat h2{font-family:var(--font-display);font-weight:600;font-size:clamp(26px,4.5vw,40px);color:var(--text-bright);line-height:1.12;margin-bottom:20px}
+  .beat p{font-size:15px;color:var(--text-primary);margin-bottom:16px}
+  .beat p b{color:var(--text-bright);font-weight:500}
+  .beat code{background:var(--raised);border:1px solid var(--border);border-radius:3px;padding:1px 5px;font-size:13px;color:var(--steel-bright)}
+  .beat ul,.beat ol{margin:0 0 18px;padding-left:1.3em;list-style:none}
+  .beat ol{counter-reset:steps}
+  .beat li{font-size:14.5px;color:var(--text-primary);line-height:1.7;margin-bottom:12px;position:relative}
+  .beat ul li::before{content:"▸";color:var(--amber);position:absolute;left:-1.3em}
+  .beat ol li{counter-increment:steps}
+  .beat ol li::before{content:counter(steps) ".";color:var(--amber);position:absolute;left:-1.3em;font-variant-numeric:tabular-nums}
+  .rule{width:1px;height:56px;margin:0 auto;background:linear-gradient(transparent,var(--border),transparent)}
+
+  .fig{max-width:940px;margin:28px auto;border:1px solid var(--border);border-radius:6px;overflow:hidden;background:var(--fig-bg)}
+  .fig figcaption,.fig .cap{font-size:11px;color:var(--text-muted);padding:11px 16px;border-top:1px solid var(--border);letter-spacing:.03em;line-height:1.6}
+  .fig .cap b{color:var(--text-primary);font-weight:500}
+  .reveal{opacity:0;transform:translateY(24px);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.7,.2,1)}
+  .reveal.in{opacity:1;transform:none}
+  @media (prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none;transition:none}}
+
+  .wdg-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;
+    border-bottom:1px solid var(--border);font-size:12px;color:var(--text-muted);letter-spacing:.04em;flex-wrap:wrap}
+  .wdg-head b{color:var(--text-bright);font-weight:500}
+  .tag{font-weight:500;letter-spacing:.1em;padding:3px 9px;border-radius:3px;font-size:11px;white-space:nowrap}
+  .tag.ok{color:var(--fig-bg);background:var(--sage)}
+  .tag.no{color:var(--fig-bg);background:var(--coral)}
+  .tag.warn{color:var(--fig-bg);background:var(--amber)}
+  .tag.idle{color:var(--text-muted);border:1px solid var(--border-strong)}
+
+  .toggle-row{display:flex;flex-wrap:wrap;border-bottom:1px solid var(--border)}
+  .toggle{flex:1 1 auto;min-width:92px;padding:10px 8px;font-family:var(--font-display);font-weight:600;font-size:12px;
+    letter-spacing:.07em;text-transform:uppercase;text-align:center;cursor:pointer;background:transparent;
+    color:var(--text-muted);border:none;border-right:1px solid var(--border);
+    border-bottom:2px solid transparent;transition:.2s}
+  .toggle:last-child{border-right:none}
+  .toggle.active{color:var(--text-bright);border-bottom-color:var(--amber);background:var(--surface)}
+  .toggle:hover{color:var(--text-primary)}
+  .toggle:focus-visible{outline:2px solid var(--amber);outline-offset:-2px}
+
+  .ctl{display:flex;align-items:center;gap:10px 18px;padding:11px 16px;border-bottom:1px solid var(--border);flex-wrap:wrap;font-size:11px;color:var(--text-muted)}
+  .ctl label{display:flex;align-items:center;gap:8px;letter-spacing:.05em}
+  .ctl input[type=range]{width:180px;max-width:52vw;accent-color:var(--amber)}
+  .ctl .v{color:var(--amber-bright);font-variant-numeric:tabular-nums;min-width:5ch;display:inline-block}
+  .ctl-group{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+
+  .btn{font-family:var(--font-display);font-weight:600;font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;
+    background:transparent;color:var(--text-primary);border:1px solid var(--border-strong);border-radius:4px;padding:5px 11px;cursor:pointer;transition:.2s}
+  .btn:hover{color:var(--text-bright);border-color:var(--amber)}
+  .btn:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+  .btn.on{color:var(--fig-bg);background:var(--amber);border-color:var(--amber)}
+
+  .fig svg.chart{display:block;width:100%;height:auto}
+  .fig svg.chart text{font-family:var(--font-mono)}
+
+  .draws{display:flex;flex-wrap:wrap;gap:10px 24px;justify-content:center;padding:12px 16px;font-size:12px;color:var(--text-muted);border-top:1px solid var(--border);background:var(--surface)}
+  .draws b{color:var(--text-bright);font-weight:500;font-variant-numeric:tabular-nums}
+  .draws b.a{color:var(--amber-bright)} .draws b.s{color:var(--sage)} .draws b.c{color:var(--coral)} .draws b.st{color:var(--steel-bright)}
+
+  .legend{display:flex;flex-wrap:wrap;gap:8px 16px;padding:9px 16px;border-bottom:1px solid var(--border);font-size:11px;color:var(--text-muted);align-items:center}
+  .leg-item{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+  .leg-swatch{display:inline-block;width:14px;height:3px;border-radius:2px}
+  .leg-dot{display:inline-block;width:8px;height:8px;border-radius:50%}
+
+  .inspector{border-top:1px solid var(--border);background:var(--surface);padding:14px 16px;display:grid;grid-template-columns:1.1fr 1fr;gap:16px;font-size:12px}
+  @media(max-width:720px){.inspector{grid-template-columns:1fr}}
+  .insp-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:8px}
+  .insp-head .oid{color:var(--amber-bright);font-weight:500;font-variant-numeric:tabular-nums}
+  .insp-items{color:var(--text-primary);line-height:1.6;margin-bottom:8px;font-size:11.5px}
+  .insp-st-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+  .insp-st{background:var(--raised);border:1px solid var(--border);border-radius:4px;padding:7px 9px;font-size:11px}
+  .insp-st.gov{border-color:var(--amber)}
+  .insp-st .sname{color:var(--text-muted);font-size:10px;text-transform:uppercase;letter-spacing:.08em}
+  .insp-st .sval{color:var(--text-bright);font-variant-numeric:tabular-nums;margin-top:2px}
+  .attr-row{display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:11px}
+  .attr-row .albl{width:13ch;flex:none;color:var(--text-muted)}
+  .attr-row .atrack{flex:1;height:10px;background:var(--raised);border:1px solid var(--border);border-radius:2px;position:relative;overflow:hidden}
+  .attr-row .afill{position:absolute;top:0;bottom:0}
+  .attr-row .anum{width:6ch;flex:none;text-align:right;font-variant-numeric:tabular-nums;color:var(--text-bright)}
+  .insp-note{font-size:11px;color:var(--text-muted);line-height:1.55;margin-top:8px}
+
+  .tbl-wrap{overflow-x:auto;margin:22px auto;max-width:680px;padding:0 24px}
+  table.cmp{border-collapse:collapse;width:100%;font-size:12px;min-width:500px;background:var(--fig-bg);border:1px solid var(--border)}
+  table.cmp th,table.cmp td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}
+  table.cmp thead th{color:var(--text-muted);font-weight:500;letter-spacing:.06em;text-transform:uppercase;font-size:10.5px;background:var(--surface)}
+  table.cmp tbody th{color:var(--text-primary);font-weight:500}
+  table.cmp tr.hi th,table.cmp tr.hi td{color:var(--amber-bright);background:var(--raised)}
+  table.cmp td.num,table.cmp th.num{text-align:right}
+
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;max-width:680px;margin:24px auto;padding:0 24px}
+  @media(max-width:560px){.stats{grid-template-columns:1fr}}
+  .stat{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:16px}
+  .stat .big{font-family:var(--font-display);font-weight:700;font-size:30px;letter-spacing:-.01em;
+    color:var(--amber-bright);font-variant-numeric:tabular-nums;line-height:1}
+  .stat .cap{font-size:11px;color:var(--text-muted);margin-top:8px;line-height:1.5}
+
+  .outro{max-width:680px;margin:0 auto;padding:10vh 24px 10vh;text-align:center}
+  .outro h2{font-family:var(--font-display);font-weight:600;font-size:clamp(24px,4vw,36px);color:var(--text-bright);margin-bottom:16px}
+  .outro p{font-size:14px;color:var(--text-muted);margin-bottom:20px;line-height:1.75}
+  .links{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:24px}
+  .links a{display:inline-flex;align-items:center;padding:10px 18px;background:var(--surface);
+    border:1px solid var(--border-strong);border-radius:3px;color:var(--text-primary);text-decoration:none;
+    font-size:12px;letter-spacing:.1em;text-transform:uppercase;transition:.2s}
+  .links a:hover{border-color:var(--amber);color:var(--amber-bright);background:var(--raised)}
+  .foot{margin-top:34px;font-size:11px;color:var(--text-muted);letter-spacing:.08em}
+
+  .xref{color:var(--amber-bright);text-decoration:none;border-bottom:1px solid var(--amber);transition:color .2s}
+  .xref:hover{color:var(--text-bright)}
+  @media(max-width:560px){
+    .fig{margin:24px 12px}
+    .beat{padding:8vh 18px 2vh}
+    .tbl-wrap{padding:0 12px}
+    .stats{padding:0 12px}
+    .wdg-head{font-size:11px;padding:10px 12px}
+    .ctl{padding:10px 12px}
+  }
+</style>
+</head>
+<body>
+<!-- orbitope:a11y-control — self-contained; move as one block. -->
+<button id="a11yBtn" class="a11y-btn" type="button" aria-pressed="false"
+        title="High-contrast, colour-blind-safe figures">
+  <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none"
+       stroke="currentColor" stroke-width="2" stroke-linecap="round">
+    <circle cx="12" cy="12" r="9"/>
+    <path class="half" d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" stroke="none"/>
+  </svg>
+  <span class="txt">Contrast</span><span class="state"></span>
+</button>
+
+<div class="progress" id="progress"></div>
+<div class="wrap">
+
+<header class="hero">
+  <div class="kicker">ReadyWindow · Bayesian Queueing</div>
+  <h1>When will the food <span class="accent">actually be ready</span>?</h1>
+  <p class="sub">Delivery apps need a prep time quote the second an order lands, but most kitchens do not maintain per-item cook timers, modifier tables, or live shift logs. I built a deterministic kitchen simulator and a Bayesian queueing estimator that works from <b>POS arrival and bump timestamps alone</b>. Every chart and simulation below runs live in your browser.</p>
+  <div class="scroll-cue">scroll</div>
+</header>
+
+<!-- 1. THE PROBLEM -->
+<section class="beat">
+  <div class="eyebrow">The setup</div>
+  <h2>What a POS sees, and what it misses.</h2>
+  <p>If you order takeout on Friday night, the restaurant's point-of-sale system usually logs two timestamps per ticket: when the ticket entered the kitchen, and when somebody tapped the bump screen at the pass. It also stores the menu items, quantities, modifiers, and a rough category or station tag.</p>
+  <p>Inside the kitchen, a bunch of things happen that never appear in that log. Food cooks in parallel across three stations (grill, fryer and deck oven, and cold prep), and the bag waits on the slowest station (<code>max()</code> across stations, instead of adding every item together). Multiple items on the same station batch together at different rates. On a normal shift, a grill flattop batches extra burgers cheaply (true batching overhead 0.30), while cold assembly is mostly sequential (0.72). Then you add right-skewed cooking variance, occasional dropped plates or refires, forgotten late bumps on the screen, and cooks bumping tickets early to keep their average ticket-time metric looking good.</p>
+  <p>I wanted to see how close you can get to real readiness times if you refuse to ask staff for manual timers or headcount updates. The simulator below runs seven scenarios with seeded randomness, so every estimator sees the exact same orders. Click any dot on the chart to inspect why that ticket landed early or late.</p>
+</section>
+
+<figure class="fig reveal" id="fig_live">
+  <div class="wdg-head"><span>Live shift tape &amp; latent speed · <b>click any ticket dot to inspect</b></span><span class="tag idle" id="live_tag">Friday 3P Rush</span></div>
+  <div class="toggle-row" id="live_scenarios"></div>
+  <div class="ctl">
+    <div class="ctl-group">
+      <span>Priors:</span>
+      <button type="button" class="btn" id="live_warm_btn" aria-pressed="false">Cold Day-1</button>
+      <button type="button" class="btn on" id="live_warm14_btn" aria-pressed="true">Warm 14d</button>
+    </div>
+    <div class="ctl-group">
+      <span>Online pause gate:</span>
+      <button type="button" class="btn on" id="live_throttle_btn" aria-pressed="true">Gate ON</button>
+    </div>
+  </div>
+  <div class="legend">
+    <span class="leg-item"><span class="leg-dot" style="background:var(--sage)"></span>On-time (at quote)</span>
+    <span class="leg-item"><span class="leg-dot" style="background:var(--coral)"></span>Late (at quote)</span>
+    <span class="leg-item"><span class="leg-swatch" style="background:var(--amber-bright)"></span>ReadyWindow P50 / P80 band</span>
+    <span class="leg-item"><span class="leg-swatch" style="background:var(--steel-bright)"></span>Rolling mean</span>
+    <span class="leg-item"><span class="leg-swatch" style="background:var(--mauve)"></span>Full-info staffing+Q</span>
+  </div>
+  <svg id="live_svg" class="chart" viewBox="0 0 880 390" role="img" aria-label="Order completion times across a simulated restaurant shift comparing ReadyWindow Bayesian queueing predictions against rolling mean and full-information telemetry, paired with true versus Kalman-inferred kitchen speed."></svg>
+  <div class="inspector" id="live_inspector"></div>
+  <div class="draws" id="live_draws"></div>
+  <figcaption class="cap"><b>Top panel:</b> actual duration of every accepted ticket against arrival minute. Shaded bands mark the demand burst window and any automatic online pause window. <b>Bottom panel:</b> hidden kitchen speed multiplier <code>s_t</code> (dashed steel) vs. the Kalman filter estimate inferred from POS bumps and overdue open tickets (amber line with 90% band).</figcaption>
+</figure>
+
+<div class="rule"></div>
+
+<!-- 2. TWO-STAGE INFERENCE -->
+<section class="beat">
+  <div class="eyebrow">How it infers the kitchen</div>
+  <h2>Split the math into nightly and live.</h2>
+  <p>Running a full joint model (something like PyMC or NumPyro) directly inside a live delivery webhook would be slow, and updating items one ticket at a time from Day 1 runs into correlation problems when a burger, fries, and a modifier arrive together. So I split ReadyWindow into two pieces that match how a real restaurant operates.</p>
+  <ol>
+    <li><b>Offline joint fit (nightly).</b> Take 3 to 30 days of historical POS tickets and fit all item means, modifier additions, and per-station batching factors (<code>β_grill</code>, <code>β_fryer</code>, <code>β_cold</code>) together using Student-t (<code>ν = 4</code>) iteratively reweighted least squares with a Laplace covariance approximation. Rare items borrow strength from their menu category prior instead of overfitting one or two solo tickets. Two-sided Student-t weights down-weight both forgotten late bumps and premature early bumps.</li>
+    <li><b>Online filter (per order).</b> Load the offline posterior JSON as the starting prior and replay recently bumped and currently open tickets across virtual station slots to estimate queue wait. On each new bump, a 1D Kalman filter updates latent log kitchen speed <code>log(s_t)</code>. Overdue open tickets push the speed estimate down slightly before they even bump, and 48 seeded Monte Carlo draws combine queue wait, item uncertainty, speed uncertainty, and LogNormal cook variance into P50, P70, P80, P90, and P95 quotes.</li>
+  </ol>
+  <p>Notice the information boundary. The offline fitter and online estimator only read POS arrival times, observed POS bump times, static item tags, and nominal slot assumptions (5 grill, 5 fryer, 3 cold). They never read true cook times, true refires, true queues, or true shift speed.</p>
+  <p>Toggle between the 14-SKU core menu and a 54-SKU long-tail menu below, or flip to Adversarial POS to see what happens when the static categories are messy diner-facing groups and ~15% of items point to the wrong station.</p>
+</section>
+
+<figure class="fig reveal" id="fig_posterior">
+  <div class="wdg-head"><span>Offline parameter recovery · <b>Bayesian posterior vs. raw solo mean</b></span><span class="tag idle" id="post_tag">14 SKUs · 14d</span></div>
+  <div class="ctl">
+    <div class="ctl-group">
+      <span>Menu:</span>
+      <button type="button" class="btn on" id="post_m14_btn" aria-pressed="true">14 SKUs</button>
+      <button type="button" class="btn" id="post_m54_btn" aria-pressed="false">54-SKU Long-Tail</button>
+    </div>
+    <div class="ctl-group">
+      <span>History:</span>
+      <button type="button" class="btn" data-days="3">3d</button>
+      <button type="button" class="btn" data-days="7">7d</button>
+      <button type="button" class="btn on" data-days="14">14d</button>
+      <button type="button" class="btn" data-days="30">30d</button>
+    </div>
+    <div class="ctl-group">
+      <span>POS metadata:</span>
+      <button type="button" class="btn on" id="post_clean_btn" aria-pressed="true">Clean</button>
+      <button type="button" class="btn" id="post_adv_btn" aria-pressed="false">Adversarial</button>
+    </div>
+  </div>
+  <div class="legend">
+    <span class="leg-item"><span class="leg-swatch" style="background:var(--amber-bright)"></span>Posterior mean &amp; 90% CI</span>
+    <span class="leg-item"><span class="leg-dot" style="background:var(--steel-bright)"></span>Raw unpooled solo mean</span>
+    <span class="leg-item"><span class="leg-swatch" style="background:var(--sage);height:10px;width:3px"></span>Hidden ground truth</span>
+  </div>
+  <svg id="post_svg" class="chart" viewBox="0 0 880 410" role="img" aria-label="Forest plot showing Bayesian posterior estimates and 90 percent credible intervals compared against raw unpooled solo averages and hidden ground truth for menu items, modifiers, and station batching factors."></svg>
+  <div class="draws" id="post_draws"></div>
+  <figcaption class="cap">Curated slice of 12 inferred parameters: core staples, rare long-tail dishes, three modifiers (including the near-zero control <code>No Onion / Sauce Side</code>), and the three station batching factors. On the clean 54-SKU menu at 14 days (1,232 training tickets), rare SKUs drop from 2.85m error (raw unpooled solo mean) to 0.84m with hierarchical pooling.</figcaption>
+</figure>
+
+<div class="rule"></div>
+
+<!-- 3. BENCHMARKS & HONEST FAILURES -->
+<section class="beat">
+  <div class="eyebrow">Benchmarks and weak spots</div>
+  <h2>Six estimators, and three places zero-config breaks.</h2>
+  <p>To keep the comparison honest, I put ReadyWindow in a six-model ladder. At the bottom are three naive rules: a fixed 16-minute quote, a trailing 20-order rolling mean, and an additive item sum that ignores parallelism and queues. At the top are two models with privileged live sensors the POS never has: a Full-Info model with live cook speed and physical queue sensors (using slightly drifted recipe-book times), and a Theoretical Oracle that knows the exact hidden physics and sets the irreducible noise floor.</p>
+  <p>On the Friday 3P Rush scenario (14 SKUs, 2.5× burst, 4% refires, 10% late bumps, 4% early bumps), Cold-Start ReadyWindow cuts MAE from 7.02m (rolling mean) down to 4.13m, closing 62% of the gap to the Oracle floor (2.33m). Loading 14 days of offline priors drops that further to 3.29m (7 days hits 2.87m on the same seed), compared to 2.66m for Full-Info telemetry.</p>
+</section>
+
+<div class="tbl-wrap">
+  <table class="cmp">
+    <thead>
+      <tr>
+        <th>Scenario</th>
+        <th class="num">Rolling</th>
+        <th class="num">Cold RW</th>
+        <th class="num">Warm 14d</th>
+        <th class="num">Full-Info</th>
+        <th class="num">Oracle</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr class="hi">
+        <th>Friday 3P Rush (14 SKU)</th>
+        <td class="num">7.02m</td>
+        <td class="num">4.13m</td>
+        <td class="num">3.29m</td>
+        <td class="num">2.66m</td>
+        <td class="num">2.33m</td>
+      </tr>
+      <tr>
+        <th>Cook Walkout (52% speed)</th>
+        <td class="num">8.95m</td>
+        <td class="num">5.30m</td>
+        <td class="num">4.51m</td>
+        <td class="num">2.89m</td>
+        <td class="num">2.60m</td>
+      </tr>
+      <tr>
+        <th>Messy KDS Night (1.6× CV)</th>
+        <td class="num">6.55m</td>
+        <td class="num">5.17m</td>
+        <td class="num">3.27m</td>
+        <td class="num">2.83m</td>
+        <td class="num">2.53m</td>
+      </tr>
+      <tr>
+        <th>Adversarial POS (54 SKU)</th>
+        <td class="num">10.22m</td>
+        <td class="num">7.01m</td>
+        <td class="num">6.46m</td>
+        <td class="num">3.93m</td>
+        <td class="num">3.43m</td>
+      </tr>
+      <tr>
+        <th>Modifier Heavy (2.1× mods)</th>
+        <td class="num">6.47m</td>
+        <td class="num">3.63m</td>
+        <td class="num">2.69m</td>
+        <td class="num">2.31m</td>
+        <td class="num">2.12m</td>
+      </tr>
+      <tr>
+        <th>Normal Service</th>
+        <td class="num">5.39m</td>
+        <td class="num">3.69m</td>
+        <td class="num">2.44m</td>
+        <td class="num">2.08m</td>
+        <td class="num">1.67m</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<section class="beat" style="padding-top:2vh">
+  <p>However, there are four places where the POS-only approach clearly falls short:</p>
+  <ul>
+    <li><b>Cook walkout lag.</b> When throughput drops to 52% mid-shift, Full-Info knows immediately and holds first-18-minute shift-shock MAE at 3.05m. ReadyWindow hits 16.17m (better than rolling mean's 24.25m, but still rough) because a POS log cannot detect a missing cook until tickets run overdue or bump late.</li>
+    <li><b>Adversarial POS bias does not disappear with more history.</b> When diner-facing categories mix fast and slow food, ~15% of station tags are wrong, and the kitchen really runs 4/4/3 cooks instead of the assumed 5/5/3, offline item MAE climbs from 0.67m to 1.92m and 90% interval coverage falls to 60.3%. Even at 30 days (2,544 training tickets), item MAE stays at 1.78m and shift MAE stays at 6.08m. Structural misspecification leaves a bias that extra rows will not fix.</li>
+    <li><b>Cold-station batching stays blind on Day 1.</b> On a single cold-start shift, grill and fryer govern almost every multi-item ticket, so <code>β_grill</code> moves to 0.36 (true 0.30, 8 observations) and <code>β_fryer</code> moves to 0.48 (true 0.42, 4 observations). Meanwhile <code>β_cold</code> gets 0 observations and stays stuck at the 0.45 prior while truth is 0.72.</li>
+    <li><b>Outlier detection is fuzzy.</b> The Student-t weights keep parameter means from getting dragged around by forgotten taps, but raw outlier recall only lands around 33% to 52% (precision 19% to 56%). A +2.5 minute late tap overlaps heavily with normal right-skewed cooking variance.</li>
+  </ul>
+</section>
+
+<figure class="fig reveal" id="fig_bench">
+  <div class="wdg-head"><span>6-tier benchmark ladder · <b>compare models, learning curves, and calibration</b></span><span class="tag idle" id="bench_tag">MAE &amp; Shock MAE</span></div>
+  <div class="toggle-row" id="bench_views">
+    <button type="button" class="toggle active" data-bview="bars">MAE &amp; Shock MAE</button>
+    <button type="button" class="toggle" data-bview="conv">Rolling MAE Convergence</button>
+    <button type="button" class="toggle" data-bview="cal">Calibration (P50–P95)</button>
+  </div>
+  <div class="ctl">
+    <div class="ctl-group">
+      <span>Scenario:</span>
+      <button type="button" class="btn on" data-bscen="friday_3p_rush">Friday 3P</button>
+      <button type="button" class="btn" data-bscen="cook_walkout">Walkout</button>
+      <button type="button" class="btn" data-bscen="adversarial_pos">Adversarial</button>
+      <button type="button" class="btn" data-bscen="cold_start">Cold Start</button>
+    </div>
+    <div class="ctl-group">
+      <span>Priors:</span>
+      <button type="button" class="btn" id="bench_cold_btn" aria-pressed="false">Cold</button>
+      <button type="button" class="btn on" id="bench_warm_btn" aria-pressed="true">Warm 14d</button>
+    </div>
+  </div>
+  <svg id="bench_svg" class="chart" viewBox="0 0 880 330" role="img" aria-label="Six-tier model benchmark comparison showing overall MAE, shift-shock MAE, rolling convergence over orders, and P50 to P95 quantile calibration curves."></svg>
+  <div class="draws" id="bench_draws"></div>
+  <figcaption class="cap">Switch between overall accuracy, the order-by-order learning curve, and calibration. On the calibration view, a well-calibrated model sits on the diagonal dashed line (80% of tickets finish on or before P80).</figcaption>
+</figure>
+
+<div class="rule"></div>
+
+<!-- 4. ASYMMETRIC QUOTING -->
+<section class="beat">
+  <div class="eyebrow">Using the uncertainty</div>
+  <h2>Why P50 is the wrong delivery quote.</h2>
+  <p>Once you have a predictive distribution instead of a single number, what quote should you send to DoorDash or UberEats? If you quote the median (P50), half of your couriers arrive before the bag is sealed. Usually a courier standing in the lobby costs more than a sealed bag sitting on the pickup shelf for an extra two minutes.</p>
+  <p>Say 1 minute of courier wait costs <code>λ</code> times as much as 1 minute of food sitting on the rack. The loss function is <code>λ · max(0, T − T̂) + max(0, T̂ − T)</code>, and the quantile that minimizes expected loss is simply <code>λ / (λ + 1)</code>. At <code>λ = 4</code>, you should quote P80 rather than P50.</p>
+  <p>On the warm 14-day Friday 3P Rush at <code>λ = 4</code>, ReadyWindow at P80 lands 22.2% late, averages 0.84m of courier wait and 3.61m of cold hold, for a composite cost of 6.99. Rolling mean at P80 doubles both mistakes: 1.68m courier wait and 6.83m cold hold (composite cost 13.56), because its wider variance forces a larger safety cushion and still misses sudden bursts. Full-Info reaches 5.70. Drag the cost-weight slider below to see the optimal point slide along each curve.</p>
+</section>
+
+<figure class="fig reveal" id="fig_pareto">
+  <div class="wdg-head"><span>Asymmetric quote frontier · <b>cold hold vs. courier wait (P40–P95)</b></span><span class="tag ok" id="pareto_tag">Optimal: P80 (λ = 4.0)</span></div>
+  <div class="ctl">
+    <label>Late cost weight λ <input type="range" id="pareto_lambda" min="1" max="6" step="0.5" value="4"><span class="v" id="pareto_lambda_v">4.0×</span></label>
+    <div class="ctl-group">
+      <span>Scenario:</span>
+      <button type="button" class="btn on" data-pscen="friday_3p_rush">Friday 3P</button>
+      <button type="button" class="btn" data-pscen="adversarial_pos">Adversarial</button>
+      <button type="button" class="btn" data-pscen="cook_walkout">Walkout</button>
+      <button type="button" class="btn" data-pscen="normal_service">Normal</button>
+    </div>
+  </div>
+  <div class="legend">
+    <span class="leg-item"><span class="leg-swatch" style="background:var(--steel-bright)"></span>Rolling mean</span>
+    <span class="leg-item"><span class="leg-swatch" style="background:var(--amber-bright)"></span>ReadyWindow (warm 14d)</span>
+    <span class="leg-item"><span class="leg-swatch" style="background:var(--mauve)"></span>Full-info staffing+Q</span>
+    <span class="leg-item"><span class="leg-dot" style="background:var(--sage)"></span>Bayes-optimal quantile for λ</span>
+  </div>
+  <svg id="pareto_svg" class="chart" viewBox="0 0 880 330" role="img" aria-label="Pareto frontier curves plotting mean cold-hold minutes against mean courier-wait minutes from P40 to P95 for rolling mean, ReadyWindow, and full-information telemetry."></svg>
+  <div class="draws" id="pareto_draws"></div>
+  <figcaption class="cap">Curves closer to the bottom-left corner dominate. Off-premise orders only (3P delivery and online pickup). Moving <code>λ</code> up shifts the starred target toward higher quantiles to protect couriers from waiting.</figcaption>
+</figure>
+
+<div class="rule"></div>
+
+<!-- 5. CLOSED-LOOP THROTTLING -->
+<section class="beat">
+  <div class="eyebrow win">The practical payoff</div>
+  <h2>Even a rough P80 gate stops the kitchen from melting down.</h2>
+  <p>Quoting accurately helps when the kitchen can keep up, but during a real rush you sometimes need to pause online intake while dine-in keeps running. To compare policies fairly, I replayed the exact same seeded demand tape four times: no throttle, a naive rolling-mean gate, a ReadyWindow P80 gate, and a Full-Info P80 gate. Each gate uses the same pause threshold, a 6-minute minimum hold, and a 0.82 resume ratio so it does not flap on and off.</p>
+  <p>This is where the zero-config model punches above its point-error numbers. On Friday 3P Rush (22m threshold), accepting everything piles up 70 open tickets and pushes off-premise P95 to 118.8m (dine-in hits 115.6m). The naive rolling-mean gate stays paused for 171 minutes, turns away nearly half of online orders, and still lets off-premise P95 climb to 68.6m because it reacts late and stays paused long after the burst clears.</p>
+  <p>ReadyWindow P80 pauses for 101 minutes, keeps 50.0% of online orders, caps the backlog at 16 open tickets, and holds off-premise P95 at 29.7m (dine-in 35.4m). Full-Info P80 does keep more volume (58.5% retained, 69 minutes paused), but its tail wait is virtually the same (30.5m off-premise P95). Even in the Adversarial POS scenario with wrong server counts and noisy categories, ReadyWindow retains 61.1% and holds off-premise P95 to 31.9m, nearly matching Full-Info (60.3% retained, 30.8m P95).</p>
+</section>
+
+<div class="stats">
+  <div class="stat"><div class="big">29.7m</div><div class="cap">Off-premise P95 wait under ReadyWindow P80 gate (vs. 118.8m unthrottled, 68.6m rolling mean)</div></div>
+  <div class="stat"><div class="big">16</div><div class="cap">Max open tickets on Friday 3P Rush (vs. 70 unthrottled and 47 under rolling mean)</div></div>
+  <div class="stat"><div class="big">31.9m</div><div class="cap">Adversarial POS off-premise P95 wait with 61.1% retained (matches Full-Info's 30.8m, 60.3%)</div></div>
+</div>
+
+<figure class="fig reveal" id="fig_throttle">
+  <div class="wdg-head"><span>Closed-loop pause gate counterfactuals · <b>identical demand tape</b></span><span class="tag ok" id="throttle_tag">Threshold 22m</span></div>
+  <div class="ctl">
+    <label>Pause threshold <input type="range" id="throttle_thresh" min="18" max="34" step="1" value="22"><span class="v" id="throttle_thresh_v">22m</span></label>
+    <div class="ctl-group">
+      <span>Scenario:</span>
+      <button type="button" class="btn on" data-tscen="friday_3p_rush">Friday 3P</button>
+      <button type="button" class="btn" data-tscen="adversarial_pos">Adversarial</button>
+      <button type="button" class="btn" data-tscen="cook_walkout">Walkout</button>
+      <button type="button" class="btn" data-tscen="modifier_heavy">Modifiers</button>
+    </div>
+  </div>
+  <svg id="throttle_svg" class="chart" viewBox="0 0 880 295" role="img" aria-label="Grouped comparison of four closed-loop online intake pause policies across off-premise P95 wait, dine-in P95 wait, maximum open ticket backlog, and percentage of online orders retained."></svg>
+  <div class="draws" id="throttle_draws"></div>
+  <figcaption class="cap">Every bar re-runs the full discrete-event kitchen with the same arrival times, baskets, modifiers, and cooking draws. Dine-in tickets always enter; paused online orders are diverted instead of piling onto the line.</figcaption>
+</figure>
+
+<div class="rule"></div>
+
+<!-- 6. LIMITS & NEXT STEPS -->
+<section class="beat">
+  <div class="eyebrow">Limitations and future work</div>
+  <h2>What I did not build yet.</h2>
+  <p>Everything here runs on a simulator I wrote myself, so the real test is still ahead. If you want to try a model like this against real Square, Toast, or Olo data, a few gaps stand out right away:</p>
+  <ul>
+    <li><b>Stay out of the checkout path.</b> Run the online filter as a small sidecar reading POS webhooks asynchronously and pushing prep-time updates on a 45 to 60 second loop. If it falls over, the POS keeps accepting orders on the last safe quote.</li>
+    <li><b>Learn station routing from co-occurrence.</b> The Adversarial POS test showed that wrong static station tags create bias that 30 days of data will not erase. A real deployment probably needs to infer or audit station groupings directly from ticket residuals instead of trusting diner-facing menu categories.</li>
+    <li><b>Test real shift patterns and prep-lead rules.</b> The simulator has fixed server counts per shift, one random walk for global speed, and no fire-later coursing UI. Real kitchens also have Friday regulars, equipment failures, and catering drops that enter hours early.</li>
+    <li><b>Watch the cold station prior.</b> If a station rarely governs multi-item tickets, its batching parameter stays near the prior. Borrowing weakly across stations or running periodic multi-item checks would help.</li>
+  </ul>
+  <p>This sits in the same neighborhood as <a class="xref" href="https://orbitope.com/RLevator/">RLevator</a>, another dispatch-under-uncertainty sandbox I built earlier. If you have worked on restaurant KDS data or have ideas for fixing station misrouting from bump logs alone, I would be glad to hear them.</p>
+</section>
+
+<footer class="outro">
+  <h2>Explore the engine</h2>
+  <p>The full TypeScript simulator, offline Student-t IRLS fitter, React workbench, and standalone article live in the repository. Feel free to run the scenarios with different seeds, arrival bursts, or noise rates.</p>
+  <div class="links">
+    <a href="https://github.com/Orbitope/readywindow">Source on GitHub</a>
+    <a class="xref" href="https://orbitope.com/research/">All Orbitope Articles</a>
+    <a class="xref" href="https://orbitope.com/">Orbitope Home</a>
+  </div>
+  <div class="foot">orbitope.com · Matthew Burke · 2026</div>
+</footer>
+
+</div>
+
+<script src="./engine.js"></script>
+<script>
+(function () {
+  var E = window.ReadyWindowEngine;
+  if (!E) return;
+
+  var NS = 'http://www.w3.org/2000/svg';
+  function el(tag, attrs, parent) {
+    var n = document.createElementNS(NS, tag);
+    if (attrs) {
+      for (var k in attrs) {
+        if (attrs[k] !== undefined && attrs[k] !== null) n.setAttribute(k, String(attrs[k]));
+      }
+    }
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+  function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function css(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
+  function pal() {
+    return {
+      void: css('--void'), surface: css('--surface'), raised: css('--raised'),
+      border: css('--border'), borderStrong: css('--border-strong'), figBg: css('--fig-bg'),
+      amber: css('--amber'), amberB: css('--amber-bright'),
+      steel: css('--steel'), steelB: css('--steel-bright'),
+      mauve: css('--mauve'), sage: css('--sage'), terra: css('--terra'), coral: css('--coral'),
+      slate: css('--slate'), textB: css('--text-bright'), text: css('--text-primary'), muted: css('--text-muted'),
+    };
+  }
+  function fmtM(v, d) { return (v === null || v === undefined || isNaN(v)) ? '—' : v.toFixed(d === undefined ? 1 : d) + 'm'; }
+  function fmtP(v, d) { return (v === null || v === undefined || isNaN(v)) ? '—' : v.toFixed(d === undefined ? 1 : d) + '%'; }
+
+  // Memo caches so toggling controls stays snappy
+  var offlineCache = {};
+  function getOffline(cfg, override) {
+    var opts = Object.assign({
+      seed: cfg.seed,
+      menuProfile: cfg.menuProfile,
+      historyDays: cfg.offlineHistoryDays,
+      cookNoiseMultiplier: cfg.cookNoiseMultiplier,
+      refireRate: cfg.refireRate,
+      kdsBumpNoiseRate: cfg.kdsBumpNoiseRate,
+      prematureBumpRate: cfg.prematureBumpRate,
+      adversarialRealism: cfg.adversarialRealism,
+    }, override || {});
+    var key = [opts.seed, opts.menuProfile, opts.historyDays, opts.cookNoiseMultiplier, opts.refireRate, opts.kdsBumpNoiseRate, opts.prematureBumpRate, opts.adversarialRealism].join('|');
+    if (!offlineCache[key]) offlineCache[key] = E.fitOfflineJointBayesianModel(opts);
+    return offlineCache[key];
+  }
+
+  var simCache = {};
+  function getSim(presetId, useWarm, throttleOn, pauseThresholdOverride) {
+    var base = E.SCENARIO_PRESETS[presetId].config;
+    var cfg = Object.assign({}, base, {
+      useOfflinePriors: useWarm,
+      throttleEnabled: throttleOn,
+      pauseThresholdMin: pauseThresholdOverride !== undefined ? pauseThresholdOverride : base.pauseThresholdMin,
+    });
+    var key = [presetId, useWarm, throttleOn, cfg.pauseThresholdMin, cfg.offlineHistoryDays, cfg.menuProfile].join('|');
+    if (!simCache[key]) {
+      var off = useWarm ? getOffline(cfg) : null;
+      simCache[key] = E.runSimulationBundle(cfg, off ? off.priorBundle : undefined);
+    }
+    return simCache[key];
+  }
+
+  // Shared item name lookup
+  var itemNames = {};
+  var cat54 = E.getMenuCatalog('longtail_54', false).staticItems;
+  for (var i = 0; i < cat54.length; i++) itemNames[cat54[i].id] = cat54[i].name;
+  var modNames = {};
+  for (var j = 0; j < E.MODIFIERS_GROUND_TRUTH.length; j++) modNames[E.MODIFIERS_GROUND_TRUTH[j].id] = E.MODIFIERS_GROUND_TRUTH[j].name;
+
+  // Reading progress bar + reveal observer
+  var prog = document.getElementById('progress');
+  function updateProgress() {
+    var max = document.documentElement.scrollHeight - window.innerHeight;
+    if (max > 0) prog.style.width = Math.min(100, (window.scrollY / max) * 100) + '%';
+  }
+  window.addEventListener('scroll', updateProgress, { passive: true });
+  updateProgress();
+
+  var reveals = document.querySelectorAll('.reveal');
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); }
+      });
+    }, { threshold: 0.08 });
+    reveals.forEach(function (r) { io.observe(r); });
+  } else {
+    reveals.forEach(function (r) { r.classList.add('in'); });
+  }
+
+  // ── FIGURE 1: Live Shift Tape + Latent Speed + Forensic Inspector ──────
+  var liveState = {
+    presetId: 'friday_3p_rush',
+    useWarm: true,
+    throttleOn: true,
+    selectedOrderId: null,
+  };
+  var liveScenHost = document.getElementById('live_scenarios');
+  E.SCENARIO_LIST.forEach(function (p) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'toggle' + (p.id === liveState.presetId ? ' active' : '');
+    b.textContent = p.shortName;
+    b.dataset.preset = p.id;
+    b.addEventListener('click', function () {
+      liveState.presetId = p.id;
+      liveState.selectedOrderId = null;
+      if (p.id === 'cold_start') liveState.useWarm = false;
+      syncLiveButtons();
+      renderLive();
+    });
+    liveScenHost.appendChild(b);
+  });
+
+  function syncLiveButtons() {
+    liveScenHost.querySelectorAll('.toggle').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.preset === liveState.presetId);
+    });
+    var w0 = document.getElementById('live_warm_btn');
+    var w14 = document.getElementById('live_warm14_btn');
+    w0.classList.toggle('on', !liveState.useWarm);
+    w0.setAttribute('aria-pressed', String(!liveState.useWarm));
+    w14.classList.toggle('on', liveState.useWarm);
+    w14.setAttribute('aria-pressed', String(liveState.useWarm));
+    var tb = document.getElementById('live_throttle_btn');
+    tb.classList.toggle('on', liveState.throttleOn);
+    tb.setAttribute('aria-pressed', String(liveState.throttleOn));
+    tb.textContent = liveState.throttleOn ? 'Gate ON' : 'Gate OFF';
+  }
+  document.getElementById('live_warm_btn').addEventListener('click', function () {
+    liveState.useWarm = false; syncLiveButtons(); renderLive();
+  });
+  document.getElementById('live_warm14_btn').addEventListener('click', function () {
+    liveState.useWarm = true; syncLiveButtons(); renderLive();
+  });
+  document.getElementById('live_throttle_btn').addEventListener('click', function () {
+    liveState.throttleOn = !liveState.throttleOn; syncLiveButtons(); renderLive();
+  });
+
+  function renderInspector(bundle, order) {
+    var box = document.getElementById('live_inspector');
+    if (!order) { box.innerHTML = ''; return; }
+    var gt = order.groundTruth;
+    var fc = order.forecasts.bayesian_queue;
+    var attr = order.attribution;
+    var itemsText = order.items.map(function (it) {
+      var mods = it.modifiers.length ? ' (' + it.modifiers.map(function (m) { return modNames[m] || m; }).join(', ') + ')' : '';
+      return (it.quantity > 1 ? it.quantity + '× ' : '') + esc(itemNames[it.itemId] || it.itemId) + esc(mods);
+    }).join(' · ');
+
+    var flags = [];
+    if (gt.refireAddedMin > 0.5) flags.push('<span class="tag no">Refire +' + gt.refireAddedMin.toFixed(1) + 'm</span>');
+    if (gt.kdsWasPrematureBump) flags.push('<span class="tag warn">Early KDS ' + gt.kdsBumpDelayMin.toFixed(1) + 'm</span>');
+    else if (gt.kdsBumpDelayMin > 0.25) flags.push('<span class="tag warn">Late KDS +' + gt.kdsBumpDelayMin.toFixed(1) + 'm</span>');
+    if (gt.unobservedNoteHoldMin > 0.5) flags.push('<span class="tag warn">Note hold +' + gt.unobservedNoteHoldMin.toFixed(1) + 'm</span>');
+    if (!flags.length) flags.push(order.isLateAtQuote ? '<span class="tag no">Late at P80</span>' : '<span class="tag ok">On-time at P80</span>');
+
+    var stCards = E.STATION_ORDER.map(function (st) {
+      var isGov = gt.governingStation === st;
+      var w = gt.stationWaitMin[st];
+      var p = gt.stationPrepMin[st];
+      var used = p > 0.05;
+      return '<div class="insp-st' + (isGov ? ' gov' : '') + '">' +
+        '<div class="sname">' + E.STATIONS[st].shortName + (isGov ? ' · max' : '') + '</div>' +
+        '<div class="sval">' + (used ? 'wait ' + w.toFixed(1) + 'm + cook ' + p.toFixed(1) + 'm' : '—') + '</div>' +
+      '</div>';
+    }).join('');
+
+    var maxAttr = Math.max(1.5, Math.abs(attr.staffingShiftErrorMin), Math.abs(attr.queueBurstErrorMin), Math.abs(attr.itemModUncertaintyMin), Math.abs(attr.irreducibleNoiseMin));
+    function barRow(lbl, val, colVar) {
+      var pct = Math.min(48, (Math.abs(val) / maxAttr) * 48);
+      var left = val >= 0 ? 50 : 50 - pct;
+      var sign = val >= 0 ? '+' : '';
+      return '<div class="attr-row">' +
+        '<span class="albl">' + lbl + '</span>' +
+        '<div class="atrack"><div style="position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--border-strong)"></div>' +
+        '<div class="afill" style="left:' + left.toFixed(1) + '%;width:' + pct.toFixed(1) + '%;background:' + colVar + '"></div></div>' +
+        '<span class="anum">' + sign + val.toFixed(1) + 'm</span></div>';
+    }
+
+    box.innerHTML =
+      '<div>' +
+        '<div class="insp-head"><span class="oid">' + esc(order.orderId) + '</span>' +
+        '<span style="color:var(--text-muted)">t=' + order.arrivedAtMin.toFixed(1) + 'm · ' + esc(order.platform) + '</span>' +
+        flags.join(' ') + '</div>' +
+        '<div class="insp-items">' + itemsText + '</div>' +
+        '<div style="font-size:11px;color:var(--text-muted);font-variant-numeric:tabular-nums">' +
+          'Actual <b style="color:var(--text-bright)">' + order.actualDurationMin.toFixed(1) + 'm</b> · ' +
+          'RW P50 <b style="color:var(--amber-bright)">' + fc.p50.toFixed(1) + 'm</b> · ' +
+          'P80 <b style="color:var(--amber-bright)">' + fc.p80.toFixed(1) + 'm</b> · ' +
+          'Rolling ' + order.forecasts.rolling_mean.p50.toFixed(1) + 'm</div>' +
+        '<div class="insp-st-grid">' + stCards + '</div>' +
+      '</div>' +
+      '<div>' +
+        '<div style="font-size:11px;color:var(--text-muted);margin-bottom:8px;text-transform:uppercase;letter-spacing:.08em">Residual vs. P50 (' + (attr.totalResidualMin >= 0 ? '+' : '') + attr.totalResidualMin.toFixed(1) + 'm) · ' + esc(attr.primaryCause) + '</div>' +
+        barRow('Speed shift', attr.staffingShiftErrorMin, 'var(--coral)') +
+        barRow('Queue / burst', attr.queueBurstErrorMin, 'var(--amber-bright)') +
+        barRow('Item / mod', attr.itemModUncertaintyMin, 'var(--steel-bright)') +
+        barRow('Cook variance', attr.irreducibleNoiseMin, 'var(--mauve)') +
+        '<div class="insp-note">' + esc(attr.narrative) + '</div>' +
+      '</div>';
+  }
+
+  function renderLive() {
+    var c = pal();
+    var svg = document.getElementById('live_svg');
+    clear(svg);
+    var bundle = getSim(liveState.presetId, liveState.useWarm, liveState.throttleOn);
+    var orders = bundle.orders;
+    var preset = E.SCENARIO_PRESETS[liveState.presetId];
+    document.getElementById('live_tag').textContent = preset.shortName + ' · ' + orders.length + ' orders' + (bundle.throttledOrders.length ? ' · ' + bundle.throttledOrders.length + ' paused' : '');
+
+    if (!liveState.selectedOrderId || !orders.some(function (o) { return o.orderId === liveState.selectedOrderId; })) {
+      var pick = orders.find(function (o) { return o.isLateAtQuote && o.channel === 'delivery_3p' && o.orderNumber > 25; }) ||
+                 orders.find(function (o) { return o.isLateAtQuote; }) || orders[Math.floor(orders.length / 2)];
+      liveState.selectedOrderId = pick ? pick.orderId : null;
+    }
+
+    var W = 880, padL = 52, padR = 22, innerW = W - padL - padR;
+    var topY0 = 22, topH = 212, botY0 = 264, botH = 92;
+    var tMax = Math.max(60, bundle.serviceEndMin);
+    var maxDur = 28;
+    for (var i = 0; i < orders.length; i++) {
+      var o = orders[i];
+      maxDur = Math.max(maxDur, o.actualDurationMin, o.forecasts.bayesian_queue.p80, o.forecasts.rolling_mean.p50);
+    }
+    maxDur = Math.min(125, Math.ceil(maxDur / 5) * 5 + 3);
+
+    function xOf(t) { return padL + (t / tMax) * innerW; }
+    function yTop(d) { return topY0 + topH - (Math.min(maxDur, d) / maxDur) * topH; }
+    function yBot(s) {
+      var sLo = 0.35, sHi = 1.35;
+      var cl = Math.max(sLo, Math.min(sHi, s));
+      return botY0 + botH - ((cl - sLo) / (sHi - sLo)) * botH;
+    }
+
+    // Burst window shading (both panels)
+    var bw = bundle.burstWindowMin;
+    if (bw && preset.config.burstIntensity > 1.15) {
+      var bx = xOf(bw[0]), bwid = Math.max(2, xOf(bw[1]) - bx);
+      el('rect', { x: bx, y: topY0, width: bwid, height: topH, fill: c.amber, 'fill-opacity': '0.07' }, svg);
+      el('text', { x: bx + 6, y: topY0 + 13, fill: c.amberB, 'font-size': 9.5, 'letter-spacing': '0.08em' }, svg).textContent = 'BURST ' + preset.config.burstIntensity.toFixed(1) + '×';
+    }
+    // Pause windows shading
+    for (var pw = 0; pw < bundle.pauseWindows.length; pw++) {
+      var w = bundle.pauseWindows[pw];
+      var px = xOf(w.startMin), pwid = Math.max(2, xOf(w.endMin) - px);
+      el('rect', { x: px, y: topY0, width: pwid, height: topH, fill: c.coral, 'fill-opacity': '0.08' }, svg);
+      el('line', { x1: px, y1: topY0, x2: px, y2: topY0 + topH, stroke: c.coral, 'stroke-width': 1, 'stroke-dasharray': '3 3', 'stroke-opacity': 0.55 }, svg);
+    }
+
+    // Top gridlines
+    var step = maxDur > 60 ? 20 : maxDur > 36 ? 10 : 5;
+    for (var g = 0; g <= maxDur; g += step) {
+      var gy = yTop(g);
+      el('line', { x1: padL, y1: gy, x2: W - padR, y2: gy, stroke: c.border, 'stroke-width': 1 }, svg);
+      el('text', { x: padL - 8, y: gy + 3.5, fill: c.muted, 'font-size': 10, 'text-anchor': 'end' }, svg).textContent = g + 'm';
+    }
+    el('text', { x: padL, y: topY0 - 7, fill: c.muted, 'font-size': 10, 'letter-spacing': '0.06em' }, svg).textContent = 'ORDER DURATION (MIN)';
+
+    // ReadyWindow P50-P80 band
+    if (orders.length > 1) {
+      var upper = [], lower = [];
+      for (var k = 0; k < orders.length; k++) {
+        var ok = orders[k];
+        var xx = xOf(ok.arrivedAtMin).toFixed(1);
+        upper.push(xx + ',' + yTop(ok.forecasts.bayesian_queue.p80).toFixed(1));
+        lower.unshift(xx + ',' + yTop(ok.forecasts.bayesian_queue.p50).toFixed(1));
+      }
+      el('polygon', { points: upper.concat(lower).join(' '), fill: c.amber, 'fill-opacity': '0.22' }, svg);
+
+      function linePath(fn) {
+        var d = '';
+        for (var q = 0; q < orders.length; q++) {
+          var ox = xOf(orders[q].arrivedAtMin).toFixed(1);
+          var oy = yTop(fn(orders[q])).toFixed(1);
+          d += (q === 0 ? 'M' : 'L') + ox + ',' + oy;
+        }
+        return d;
+      }
+      el('path', { d: linePath(function (o) { return o.forecasts.rolling_mean.p50; }), fill: 'none', stroke: c.steelB, 'stroke-width': 1.6, 'stroke-dasharray': '5 4', 'stroke-opacity': 0.9 }, svg);
+      el('path', { d: linePath(function (o) { return o.forecasts.full_info_staffing.p50; }), fill: 'none', stroke: c.mauve, 'stroke-width': 1.4, 'stroke-opacity': 0.85 }, svg);
+      el('path', { d: linePath(function (o) { return o.forecasts.bayesian_queue.p50; }), fill: 'none', stroke: c.amberB, 'stroke-width': 2.0 }, svg);
+    }
+
+    // Order scatter dots (clickable)
+    var selOrder = null;
+    for (var m = 0; m < orders.length; m++) {
+      (function (ord) {
+        var cx = xOf(ord.arrivedAtMin), cy = yTop(ord.actualDurationMin);
+        var isSel = ord.orderId === liveState.selectedOrderId;
+        if (isSel) selOrder = ord;
+        var dot = el('circle', {
+          cx: cx.toFixed(1), cy: cy.toFixed(1),
+          r: isSel ? 6.2 : 3.2,
+          fill: ord.isLateAtQuote ? c.coral : c.sage,
+          'fill-opacity': isSel ? '1' : '0.82',
+          stroke: isSel ? c.textB : c.figBg,
+          'stroke-width': isSel ? 2 : 0.8,
+          style: 'cursor:pointer',
+        }, svg);
+        dot.addEventListener('click', function () {
+          liveState.selectedOrderId = ord.orderId;
+          renderLive();
+        });
+      })(orders[m]);
+    }
+
+    // Bottom panel: latent speed filter
+    var sw = bundle.shiftDropWindowMin;
+    if (sw && Math.abs(preset.config.shiftDropFactor - 1) > 0.01) {
+      el('rect', { x: xOf(sw[0]), y: botY0, width: Math.max(2, xOf(sw[1]) - xOf(sw[0])), height: botH, fill: c.coral, 'fill-opacity': '0.07' }, svg);
+    }
+    [0.5, 0.75, 1.0, 1.25].forEach(function (sv) {
+      var gy = yBot(sv);
+      el('line', { x1: padL, y1: gy, x2: W - padR, y2: gy, stroke: c.border, 'stroke-width': 1 }, svg);
+      el('text', { x: padL - 8, y: gy + 3.5, fill: c.muted, 'font-size': 10, 'text-anchor': 'end' }, svg).textContent = Math.round(sv * 100) + '%';
+    });
+    el('text', { x: padL, y: botY0 - 7, fill: c.muted, 'font-size': 10, 'letter-spacing': '0.06em' }, svg).textContent = 'LATENT KITCHEN SPEED (TRUE vs. KALMAN s_t)';
+
+    var ts = bundle.throughputSeries;
+    if (ts.length > 1) {
+      var su = [], sl = [], st = [], si = [];
+      for (var tIdx = 0; tIdx < ts.length; tIdx++) {
+        var pt = ts[tIdx];
+        var tx = xOf(pt.timeMin).toFixed(1);
+        su.push(tx + ',' + yBot(pt.inferredSpeedHigh).toFixed(1));
+        sl.unshift(tx + ',' + yBot(pt.inferredSpeedLow).toFixed(1));
+        st.push((tIdx === 0 ? 'M' : 'L') + tx + ',' + yBot(pt.trueSpeed).toFixed(1));
+        si.push((tIdx === 0 ? 'M' : 'L') + tx + ',' + yBot(pt.inferredSpeed).toFixed(1));
+      }
+      el('polygon', { points: su.concat(sl).join(' '), fill: c.amber, 'fill-opacity': '0.2' }, svg);
+      el('path', { d: st.join(''), fill: 'none', stroke: c.steelB, 'stroke-width': 1.6, 'stroke-dasharray': '5 4' }, svg);
+      el('path', { d: si.join(''), fill: 'none', stroke: c.amberB, 'stroke-width': 2.0 }, svg);
+    }
+
+    // X-axis ticks
+    var xStep = tMax > 240 ? 60 : tMax > 140 ? 30 : 20;
+    for (var xt = 0; xt <= tMax; xt += xStep) {
+      el('text', { x: xOf(xt), y: botY0 + botH + 17, fill: c.muted, 'font-size': 10, 'text-anchor': 'middle' }, svg).textContent = xt + 'm';
+    }
+
+    renderInspector(bundle, selOrder);
+
+    var bm = bundle.benchmarks;
+    document.getElementById('live_draws').innerHTML =
+      '<span>ReadyWindow MAE <b class="a">' + fmtM(bm.bayesian_queue.maeMin, 2) + '</b></span>' +
+      '<span>Rolling Mean <b class="st">' + fmtM(bm.rolling_mean.maeMin, 2) + '</b></span>' +
+      '<span>Full-Info <b>' + fmtM(bm.full_info_staffing.maeMin, 2) + '</b></span>' +
+      '<span>Oracle Floor <b>' + fmtM(bm.oracle.maeMin, 2) + '</b></span>' +
+      '<span>On-time at P80 <b class="s">' + fmtP(bm.bayesian_queue.onTimeAtP80Pct, 1) + '</b></span>' +
+      '<span>Oracle gap closed <b class="a">' + fmtP(bm.bayesian_queue.oracleGapRecoveredPct, 0) + '</b></span>';
+  }
+
+  // ── FIGURE 2: Offline Parameter Recovery Forest Plot ───────────────────
+  var postState = {
+    menuProfile: 'compact_14',
+    historyDays: 14,
+    adversarial: false,
+  };
+  function syncPostButtons() {
+    document.getElementById('post_m14_btn').classList.toggle('on', postState.menuProfile === 'compact_14');
+    document.getElementById('post_m14_btn').setAttribute('aria-pressed', String(postState.menuProfile === 'compact_14'));
+    document.getElementById('post_m54_btn').classList.toggle('on', postState.menuProfile === 'longtail_54');
+    document.getElementById('post_m54_btn').setAttribute('aria-pressed', String(postState.menuProfile === 'longtail_54'));
+    document.getElementById('post_clean_btn').classList.toggle('on', !postState.adversarial);
+    document.getElementById('post_clean_btn').setAttribute('aria-pressed', String(!postState.adversarial));
+    document.getElementById('post_adv_btn').classList.toggle('on', postState.adversarial);
+    document.getElementById('post_adv_btn').setAttribute('aria-pressed', String(postState.adversarial));
+    document.querySelectorAll('[data-days]').forEach(function (b) {
+      b.classList.toggle('on', Number(b.dataset.days) === postState.historyDays);
+    });
+  }
+  document.getElementById('post_m14_btn').addEventListener('click', function () { postState.menuProfile = 'compact_14'; syncPostButtons(); renderPosterior(); });
+  document.getElementById('post_m54_btn').addEventListener('click', function () { postState.menuProfile = 'longtail_54'; syncPostButtons(); renderPosterior(); });
+  document.getElementById('post_clean_btn').addEventListener('click', function () { postState.adversarial = false; syncPostButtons(); renderPosterior(); });
+  document.getElementById('post_adv_btn').addEventListener('click', function () { postState.adversarial = true; syncPostButtons(); renderPosterior(); });
+  document.querySelectorAll('[data-days]').forEach(function (b) {
+    b.addEventListener('click', function () { postState.historyDays = Number(b.dataset.days); syncPostButtons(); renderPosterior(); });
+  });
+
+  function renderPosterior() {
+    var c = pal();
+    var svg = document.getElementById('post_svg');
+    clear(svg);
+    var base = E.SCENARIO_PRESETS.friday_3p_rush.config;
+    var report = getOffline(base, {
+      menuProfile: postState.menuProfile,
+      historyDays: postState.historyDays,
+      adversarialRealism: postState.adversarial,
+    });
+    var skuLabel = postState.menuProfile === 'longtail_54' ? '54 SKUs' : '14 SKUs';
+    document.getElementById('post_tag').textContent = skuLabel + ' · ' + postState.historyDays + 'd · ' + (postState.adversarial ? 'Adversarial' : 'Clean');
+
+    var byId = {};
+    report.parameters.forEach(function (p) { byId[p.id] = p; });
+    var pickIds = postState.menuProfile === 'longtail_54'
+      ? ['smash_burger', 'truffle_fries', 'ribeye_steak', 'salmon_plate', 'tomahawk_special', 'duck_confit_flat', 'well_done', 'gf_crust', 'no_garnish', 'beta_grill', 'beta_fryer', 'beta_cold']
+      : ['smash_burger', 'truffle_fries', 'ribeye_steak', 'salmon_plate', 'fried_calamari', 'tuna_crudo', 'well_done', 'gf_crust', 'no_garnish', 'beta_grill', 'beta_fryer', 'beta_cold'];
+    var rows = pickIds.map(function (id) { return byId[id]; }).filter(Boolean);
+
+    var W = 880, padL = 215, padR = 76, innerW = W - padL - padR, topY = 28, rowH = 29;
+    function xMin(v) { return padL + (Math.max(-0.5, Math.min(16.5, v)) + 0.5) / 17.0 * innerW; }
+    function xBeta(v) { return padL + Math.max(0, Math.min(1, v)) * innerW; }
+
+    // Divider line between minutes (rows 0..8) and ratio (rows 9..11)
+    var splitY = topY + 9 * rowH - 4;
+    for (var g = 0; g <= 16; g += 2) {
+      var gx = xMin(g);
+      el('line', { x1: gx, y1: topY - 8, x2: gx, y2: splitY - 6, stroke: c.border, 'stroke-width': 1 }, svg);
+      el('text', { x: gx, y: topY - 12, fill: c.muted, 'font-size': 9.5, 'text-anchor': 'middle' }, svg).textContent = g + 'm';
+    }
+    el('line', { x1: 18, y1: splitY, x2: W - 18, y2: splitY, stroke: c.borderStrong, 'stroke-width': 1, 'stroke-dasharray': '4 4' }, svg);
+    [0, 0.25, 0.5, 0.75, 1.0].forEach(function (bv) {
+      var bx = xBeta(bv);
+      el('line', { x1: bx, y1: splitY + 8, x2: bx, y2: topY + rows.length * rowH + 2, stroke: c.border, 'stroke-width': 1 }, svg);
+      el('text', { x: bx, y: topY + rows.length * rowH + 17, fill: c.muted, 'font-size': 9.5, 'text-anchor': 'middle' }, svg).textContent = bv.toFixed(2);
+    });
+    el('text', { x: padL - 12, y: topY + rows.length * rowH + 17, fill: c.muted, 'font-size': 9.5, 'text-anchor': 'end' }, svg).textContent = 'BATCHING RATIO (β_s)';
+
+    rows.forEach(function (r, idx) {
+      var cy = topY + idx * rowH + (idx >= 9 ? 14 : 6);
+      var xf = r.unit === 'ratio' ? xBeta : xMin;
+      var lbl = r.name.length > 26 ? r.name.slice(0, 25) + '…' : r.name;
+      el('text', { x: padL - 12, y: cy + 3.5, fill: r.kind === 'modifier' ? c.steelB : (r.kind === 'batching' ? c.amberB : c.text), 'font-size': 10.5, 'text-anchor': 'end' }, svg).textContent = lbl;
+
+      // 90% CI bar
+      el('line', { x1: xf(r.ciLow), y1: cy, x2: xf(r.ciHigh), y2: cy, stroke: r.insideCi90 ? c.amberB : c.coral, 'stroke-width': 2.5 }, svg);
+      // Ground truth vertical tick
+      el('line', { x1: xf(r.trueValue), y1: cy - 8, x2: xf(r.trueValue), y2: cy + 8, stroke: c.sage, 'stroke-width': 2.2 }, svg);
+      // Raw unpooled solo mean
+      if (r.kind === 'item' && r.rawEmpiricalMean !== null) {
+        el('circle', { cx: xf(r.rawEmpiricalMean), cy: cy, r: 3.3, fill: c.steelB, stroke: c.figBg, 'stroke-width': 1 }, svg);
+      }
+      // Posterior mean dot
+      el('circle', { cx: xf(r.posteriorMean), cy: cy, r: 4.3, fill: r.insideCi90 ? c.amberB : c.coral, stroke: c.figBg, 'stroke-width': 1 }, svg);
+      // Obs count tag
+      var obsTxt = r.kind === 'item' && r.rawEmpiricalMean === null ? r.observations + ' (0 solo)' : 'n=' + r.observations;
+      el('text', { x: W - padR + 8, y: cy + 3.5, fill: c.muted, 'font-size': 9.5 }, svg).textContent = obsTxt;
+    });
+
+    var m = report.metrics;
+    document.getElementById('post_draws').innerHTML =
+      '<span>Train tickets <b>' + m.trainTickets + '</b></span>' +
+      '<span>Item MAE <b class="a">' + fmtM(m.itemMaeMin, 2) + '</b></span>' +
+      '<span>Rare-SKU Bayes <b class="s">' + fmtM(m.longTailBayesMaeMin, 2) + '</b> vs raw <b class="st">' + fmtM(m.longTailRawMaeMin, 2) + '</b></span>' +
+      '<span>90% CI cov <b>' + fmtP(m.ci90CoveragePct, 1) + '</b></span>' +
+      '<span>Mod MAE <b>' + fmtM(m.modifierMaeMin, 2) + '</b></span>' +
+      '<span>Fit time <b>' + Math.round(m.fitTimeMs) + 'ms</b></span>';
+  }
+
+  // ── FIGURE 3: Benchmark Ladder, Convergence & Calibration ──────────────
+  var benchState = { view: 'bars', presetId: 'friday_3p_rush', useWarm: true };
+  document.querySelectorAll('[data-bview]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      benchState.view = b.dataset.bview;
+      document.querySelectorAll('[data-bview]').forEach(function (x) { x.classList.toggle('active', x === b); });
+      document.getElementById('bench_tag').textContent = b.textContent;
+      renderBench();
+    });
+  });
+  document.querySelectorAll('[data-bscen]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      benchState.presetId = b.dataset.bscen;
+      if (benchState.presetId === 'cold_start') benchState.useWarm = false;
+      syncBenchBtns(); renderBench();
+    });
+  });
+  function syncBenchBtns() {
+    document.querySelectorAll('[data-bscen]').forEach(function (x) { x.classList.toggle('on', x.dataset.bscen === benchState.presetId); });
+    document.getElementById('bench_cold_btn').classList.toggle('on', !benchState.useWarm);
+    document.getElementById('bench_warm_btn').classList.toggle('on', benchState.useWarm);
+  }
+  document.getElementById('bench_cold_btn').addEventListener('click', function () { benchState.useWarm = false; syncBenchBtns(); renderBench(); });
+  document.getElementById('bench_warm_btn').addEventListener('click', function () { benchState.useWarm = true; syncBenchBtns(); renderBench(); });
+
+  function modelColor(id, c) {
+    if (id === 'static') return c.muted;
+    if (id === 'rolling_mean') return c.steelB;
+    if (id === 'item_sum') return c.slate;
+    if (id === 'bayesian_queue') return c.amberB;
+    if (id === 'full_info_staffing') return c.mauve;
+    return c.sage;
+  }
+
+  function renderBench() {
+    var c = pal();
+    var svg = document.getElementById('bench_svg');
+    clear(svg);
+    var cfg = E.SCENARIO_PRESETS[benchState.presetId].config;
+    var bundle = getSim(benchState.presetId, benchState.useWarm, cfg.throttleEnabled);
+    var bm = bundle.benchmarks;
+    var W = 880, H = 330;
+
+    if (benchState.view === 'bars') {
+      var padL = 165, padR = 56, topY = 36, rowH = 44, innerW = W - padL - padR;
+      var maxVal = 0;
+      E.MODEL_ORDER.forEach(function (m) { maxVal = Math.max(maxVal, bm[m].maeMin, bm[m].shiftShockMaeMin); });
+      maxVal = Math.max(8, Math.ceil(maxVal / 5) * 5);
+
+      for (var g = 0; g <= maxVal; g += (maxVal > 18 ? 5 : 2)) {
+        var gx = padL + (g / maxVal) * innerW;
+        el('line', { x1: gx, y1: topY - 10, x2: gx, y2: topY + 6 * rowH, stroke: c.border, 'stroke-width': 1 }, svg);
+        el('text', { x: gx, y: topY - 14, fill: c.muted, 'font-size': 10, 'text-anchor': 'middle' }, svg).textContent = g + 'm';
+      }
+      el('text', { x: padL, y: H - 10, fill: c.muted, 'font-size': 10 }, svg).textContent = 'Solid bar = Overall MAE · Lower thin bar = First-18m shift-shock MAE';
+
+      E.MODEL_ORDER.forEach(function (m, idx) {
+        var y = topY + idx * rowH;
+        var col = modelColor(m, c);
+        var meta = E.MODEL_METADATA[m];
+        el('text', { x: padL - 12, y: y + 19, fill: m === 'bayesian_queue' ? c.amberB : c.text, 'font-size': 11, 'text-anchor': 'end' }, svg).textContent = meta.shortName;
+        var w1 = (bm[m].maeMin / maxVal) * innerW;
+        var w2 = (bm[m].shiftShockMaeMin / maxVal) * innerW;
+        el('rect', { x: padL, y: y + 5, width: Math.max(2, w1), height: 15, rx: 2, fill: col }, svg);
+        el('text', { x: padL + w1 + 6, y: y + 16.5, fill: c.textB, 'font-size': 10.5 }, svg).textContent = bm[m].maeMin.toFixed(2) + 'm';
+        el('rect', { x: padL, y: y + 23, width: Math.max(2, w2), height: 7, rx: 2, fill: col, 'fill-opacity': '0.45' }, svg);
+        el('text', { x: padL + w2 + 6, y: y + 30.5, fill: c.muted, 'font-size': 9.5 }, svg).textContent = 'shock ' + bm[m].shiftShockMaeMin.toFixed(1) + 'm';
+      });
+    } else if (benchState.view === 'conv') {
+      var padL2 = 52, padR2 = 28, padT2 = 28, padB2 = 42, iW = W - padL2 - padR2, iH = H - padT2 - padB2;
+      var conv = bundle.convergenceSeries;
+      var showIds = ['rolling_mean', 'item_sum', 'bayesian_queue', 'full_info_staffing', 'oracle'];
+      var maxE = 10;
+      conv.forEach(function (pt) {
+        showIds.forEach(function (m) { maxE = Math.max(maxE, pt.rollingMae[m]); });
+      });
+      maxE = Math.min(34, Math.ceil(maxE / 5) * 5);
+      var maxOrd = conv.length ? conv[conv.length - 1].orderIndex : 100;
+      function cx(o) { return padL2 + (o / maxOrd) * iW; }
+      function cy(e) { return padT2 + iH - (Math.min(maxE, e) / maxE) * iH; }
+
+      for (var gy = 0; gy <= maxE; gy += 5) {
+        el('line', { x1: padL2, y1: cy(gy), x2: W - padR2, y2: cy(gy), stroke: c.border, 'stroke-width': 1 }, svg);
+        el('text', { x: padL2 - 8, y: cy(gy) + 3.5, fill: c.muted, 'font-size': 10, 'text-anchor': 'end' }, svg).textContent = gy + 'm';
+      }
+      for (var ox = 0; ox <= maxOrd; ox += Math.max(20, Math.round(maxOrd / 6 / 10) * 10)) {
+        el('text', { x: cx(ox), y: H - 18, fill: c.muted, 'font-size': 10, 'text-anchor': 'middle' }, svg).textContent = '#' + ox;
+      }
+      showIds.forEach(function (m) {
+        var d = conv.map(function (pt, i) { return (i === 0 ? 'M' : 'L') + cx(pt.orderIndex).toFixed(1) + ',' + cy(pt.rollingMae[m]).toFixed(1); }).join('');
+        el('path', {
+          d: d, fill: 'none', stroke: modelColor(m, c),
+          'stroke-width': m === 'bayesian_queue' ? 2.4 : 1.5,
+          'stroke-dasharray': m === 'oracle' ? '5 4' : (m === 'rolling_mean' ? '3 3' : ''),
+        }, svg);
+      });
+      // Inline legend top-right
+      showIds.forEach(function (m, idx) {
+        var lx = padL2 + 8 + idx * 146;
+        el('line', { x1: lx, y1: 14, x2: lx + 14, y2: 14, stroke: modelColor(m, c), 'stroke-width': 2.2 }, svg);
+        el('text', { x: lx + 20, y: 17.5, fill: c.muted, 'font-size': 10 }, svg).textContent = E.MODEL_METADATA[m].shortName;
+      });
+    } else {
+      // Calibration curves P50..P95
+      var padL3 = 64, padR3 = 44, padT3 = 28, padB3 = 42, cW = W - padL3 - padR3, cH = H - padT3 - padB3;
+      var bins = bundle.calibrationBins;
+      var calIds = ['static', 'rolling_mean', 'bayesian_queue', 'full_info_staffing', 'oracle'];
+      function bx(nom) { return padL3 + ((nom - 45) / 55) * cW; }
+      function by(emp) { return padT3 + cH - (emp / 100) * cH; }
+
+      [0, 25, 50, 75, 100].forEach(function (p) {
+        el('line', { x1: padL3, y1: by(p), x2: W - padR3, y2: by(p), stroke: c.border, 'stroke-width': 1 }, svg);
+        el('text', { x: padL3 - 8, y: by(p) + 3.5, fill: c.muted, 'font-size': 10, 'text-anchor': 'end' }, svg).textContent = p + '%';
+      });
+      bins.forEach(function (b) {
+        el('text', { x: bx(b.nominal), y: H - 18, fill: c.muted, 'font-size': 10, 'text-anchor': 'middle' }, svg).textContent = b.label;
+      });
+      // Ideal diagonal
+      el('line', { x1: bx(50), y1: by(50), x2: bx(95), y2: by(95), stroke: c.borderStrong, 'stroke-width': 1.6, 'stroke-dasharray': '5 4' }, svg);
+      calIds.forEach(function (m) {
+        var d = bins.map(function (b, i) { return (i === 0 ? 'M' : 'L') + bx(b.nominal).toFixed(1) + ',' + by(b.empirical[m]).toFixed(1); }).join('');
+        el('path', { d: d, fill: 'none', stroke: modelColor(m, c), 'stroke-width': m === 'bayesian_queue' ? 2.4 : 1.5 }, svg);
+        bins.forEach(function (b) {
+          el('circle', { cx: bx(b.nominal), cy: by(b.empirical[m]), r: m === 'bayesian_queue' ? 4.2 : 2.8, fill: modelColor(m, c), stroke: c.figBg, 'stroke-width': 0.8 }, svg);
+        });
+      });
+      calIds.forEach(function (m, idx) {
+        var lx = padL3 + 8 + idx * 144;
+        el('line', { x1: lx, y1: 14, x2: lx + 14, y2: 14, stroke: modelColor(m, c), 'stroke-width': 2.2 }, svg);
+        el('text', { x: lx + 20, y: 17.5, fill: c.muted, 'font-size': 10 }, svg).textContent = E.MODEL_METADATA[m].shortName;
+      });
+    }
+
+    document.getElementById('bench_draws').innerHTML =
+      '<span>RW MAE <b class="a">' + fmtM(bm.bayesian_queue.maeMin, 2) + '</b></span>' +
+      '<span>RW Shock MAE <b class="c">' + fmtM(bm.bayesian_queue.shiftShockMaeMin, 2) + '</b></span>' +
+      '<span>Full-Info Shock <b>' + fmtM(bm.full_info_staffing.shiftShockMaeMin, 2) + '</b></span>' +
+      '<span>RW P95 late <b>' + fmtM(bm.bayesian_queue.p95LateMin, 2) + '</b></span>' +
+      '<span>Rolling P95 late <b class="st">' + fmtM(bm.rolling_mean.p95LateMin, 2) + '</b></span>';
+  }
+
+  // ── FIGURE 4: Asymmetric Quote Pareto Frontier ─────────────────────────
+  var paretoState = { lambda: 4.0, presetId: 'friday_3p_rush' };
+  var lamInput = document.getElementById('pareto_lambda');
+  lamInput.addEventListener('input', function () {
+    paretoState.lambda = parseFloat(lamInput.value);
+    document.getElementById('pareto_lambda_v').textContent = paretoState.lambda.toFixed(1) + '×';
+    renderPareto();
+  });
+  document.querySelectorAll('[data-pscen]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      paretoState.presetId = b.dataset.pscen;
+      document.querySelectorAll('[data-pscen]').forEach(function (x) { x.classList.toggle('on', x === b); });
+      renderPareto();
+    });
+  });
+
+  function renderPareto() {
+    var c = pal();
+    var svg = document.getElementById('pareto_svg');
+    clear(svg);
+    var cfg = E.SCENARIO_PRESETS[paretoState.presetId].config;
+    var bundle = getSim(paretoState.presetId, true, cfg.throttleEnabled);
+    var lam = paretoState.lambda;
+    var optQ = lam / (lam + 1);
+    document.getElementById('pareto_tag').textContent = 'Target: P' + Math.round(optQ * 100) + ' (λ = ' + lam.toFixed(1) + '×)';
+
+    var pRoll = E.computeModelParetoFrontier(bundle.orders, 'rolling_mean', lam, true);
+    var pBayes = E.computeModelParetoFrontier(bundle.orders, 'bayesian_queue', lam, true);
+    var pFull = E.computeModelParetoFrontier(bundle.orders, 'full_info_staffing', lam, true);
+
+    var maxX = 2, maxY = 2;
+    [pRoll, pBayes, pFull].forEach(function (arr) {
+      arr.forEach(function (pt) { maxX = Math.max(maxX, pt.meanColdHoldMin); maxY = Math.max(maxY, pt.meanLateMin); });
+    });
+    maxX = Math.ceil(maxX * 1.12);
+    maxY = Math.ceil(maxY * 1.12);
+
+    var W = 880, H = 330, padL = 62, padR = 32, padT = 28, padB = 46, iW = W - padL - padR, iH = H - padT - padB;
+    function px(v) { return padL + (v / maxX) * iW; }
+    function py(v) { return padT + iH - (v / maxY) * iH; }
+
+    var xStep = maxX > 12 ? 3 : maxX > 6 ? 2 : 1;
+    for (var gx = 0; gx <= maxX; gx += xStep) {
+      el('line', { x1: px(gx), y1: padT, x2: px(gx), y2: padT + iH, stroke: c.border, 'stroke-width': 1 }, svg);
+      el('text', { x: px(gx), y: H - 22, fill: c.muted, 'font-size': 10, 'text-anchor': 'middle' }, svg).textContent = gx + 'm';
+    }
+    var yStep = maxY > 10 ? 2 : 1;
+    for (var gy = 0; gy <= maxY; gy += yStep) {
+      el('line', { x1: padL, y1: py(gy), x2: W - padR, y2: py(gy), stroke: c.border, 'stroke-width': 1 }, svg);
+      el('text', { x: padL - 8, y: py(gy) + 3.5, fill: c.muted, 'font-size': 10, 'text-anchor': 'end' }, svg).textContent = gy + 'm';
+    }
+    el('text', { x: padL + iW / 2, y: H - 5, fill: c.muted, 'font-size': 10, 'text-anchor': 'middle' }, svg).textContent = 'MEAN COLD HOLD (FOOD WAITING ON RACK)';
+    el('text', { x: 16, y: padT + iH / 2, fill: c.muted, 'font-size': 10, 'text-anchor': 'middle', transform: 'rotate(-90 16 ' + (padT + iH / 2) + ')' }, svg).textContent = 'MEAN COURIER WAIT';
+
+    function drawCurve(arr, col, isMain) {
+      var d = arr.map(function (pt, i) { return (i === 0 ? 'M' : 'L') + px(pt.meanColdHoldMin).toFixed(1) + ',' + py(pt.meanLateMin).toFixed(1); }).join('');
+      el('path', { d: d, fill: 'none', stroke: col, 'stroke-width': isMain ? 2.5 : 1.7 }, svg);
+      var best = arr[0];
+      arr.forEach(function (pt) { if (Math.abs(pt.quantileValue - optQ) < Math.abs(best.quantileValue - optQ)) best = pt; });
+      arr.forEach(function (pt) {
+        var isOpt = pt === best;
+        el('circle', { cx: px(pt.meanColdHoldMin), cy: py(pt.meanLateMin), r: isOpt ? 6.5 : 3.0, fill: isOpt ? c.sage : col, stroke: c.figBg, 'stroke-width': isOpt ? 2 : 0.8 }, svg);
+        if (isOpt || (isMain && (pt.quantileLabel === 'P50' || pt.quantileLabel === 'P95'))) {
+          el('text', { x: px(pt.meanColdHoldMin) + 8, y: py(pt.meanLateMin) - 6, fill: isOpt ? c.sage : c.muted, 'font-size': 10 }, svg).textContent = pt.quantileLabel;
+        }
+      });
+      return best;
+    }
+    var bRoll = drawCurve(pRoll, c.steelB, false);
+    var bFull = drawCurve(pFull, c.mauve, false);
+    var bBayes = drawCurve(pBayes, c.amberB, true);
+
+    document.getElementById('pareto_draws').innerHTML =
+      '<span>RW @ ' + bBayes.quantileLabel + ': late <b class="a">' + fmtP(bBayes.lateRatePct, 1) + '</b> · wait ' + fmtM(bBayes.meanLateMin, 2) + ' · cold ' + fmtM(bBayes.meanColdHoldMin, 2) + ' · cost <b class="s">' + bBayes.compositeCost.toFixed(2) + '</b></span>' +
+      '<span>Rolling @ ' + bRoll.quantileLabel + ': cost <b class="st">' + bRoll.compositeCost.toFixed(2) + '</b></span>' +
+      '<span>Full-Info @ ' + bFull.quantileLabel + ': cost <b>' + bFull.compositeCost.toFixed(2) + '</b></span>';
+  }
+
+  // ── FIGURE 5: Closed-Loop Throttling Counterfactuals ───────────────────
+  var thState = { threshold: 22, presetId: 'friday_3p_rush' };
+  var thInput = document.getElementById('throttle_thresh');
+  thInput.addEventListener('input', function () {
+    thState.threshold = parseInt(thInput.value, 10);
+    document.getElementById('throttle_thresh_v').textContent = thState.threshold + 'm';
+    renderThrottle();
+  });
+  document.querySelectorAll('[data-tscen]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      thState.presetId = b.dataset.tscen;
+      document.querySelectorAll('[data-tscen]').forEach(function (x) { x.classList.toggle('on', x === b); });
+      renderThrottle();
+    });
+  });
+
+  function renderThrottle() {
+    var c = pal();
+    var svg = document.getElementById('throttle_svg');
+    clear(svg);
+    var bundle = getSim(thState.presetId, true, true, thState.threshold);
+    var cfs = bundle.throttleCounterfactuals;
+    document.getElementById('throttle_tag').textContent = 'Threshold ' + thState.threshold + 'm · ' + E.SCENARIO_PRESETS[thState.presetId].shortName;
+
+    var W = 880, padL = 178, padR = 20, topY = 44, rowH = 56;
+    var metrics = [
+      { key: 'offPremiseP95DurationMin', label: 'OFF-PREM P95', unit: 'm', max: 0 },
+      { key: 'dineInP95DurationMin', label: 'DINE-IN P95', unit: 'm', max: 0 },
+      { key: 'maxBacklogTickets', label: 'MAX BACKLOG', unit: '', max: 0 },
+      { key: 'onlineRetainedPct', label: 'ONLINE RETAINED', unit: '%', max: 100 },
+    ];
+    metrics.forEach(function (mt) {
+      if (mt.max === 0) {
+        cfs.forEach(function (cf) { mt.max = Math.max(mt.max, cf[mt.key]); });
+        mt.max = Math.max(20, Math.ceil(mt.max / 10) * 10);
+      }
+    });
+    var colW = (W - padL - padR) / metrics.length;
+    var barMaxW = colW - 44;
+
+    metrics.forEach(function (mt, mi) {
+      var cx = padL + mi * colW;
+      el('text', { x: cx, y: topY - 16, fill: c.muted, 'font-size': 10, 'letter-spacing': '0.07em' }, svg).textContent = mt.label;
+    });
+
+    function polColor(id) {
+      if (id === 'none') return c.coral;
+      if (id === 'rolling_mean') return c.steelB;
+      if (id === 'bayesian_p80') return c.amberB;
+      return c.mauve;
+    }
+    var shortLbl = {
+      none: 'No Throttle',
+      rolling_mean: 'Rolling-Mean Gate',
+      bayesian_p80: 'ReadyWindow P80',
+      full_info_p80: 'Full-Info P80',
+    };
+
+    cfs.forEach(function (cf, idx) {
+      var y = topY + idx * rowH;
+      if (cf.policyId === 'bayesian_p80') {
+        el('rect', { x: 8, y: y - 4, width: W - 16, height: rowH - 8, rx: 4, fill: c.raised, stroke: c.amber, 'stroke-width': 1 }, svg);
+      }
+      var col = polColor(cf.policyId);
+      el('text', { x: padL - 12, y: y + 20, fill: cf.policyId === 'bayesian_p80' ? c.amberB : c.textB, 'font-size': 11, 'text-anchor': 'end' }, svg).textContent = shortLbl[cf.policyId];
+      el('text', { x: padL - 12, y: y + 34, fill: c.muted, 'font-size': 9.5, 'text-anchor': 'end' }, svg).textContent = cf.totalPauseMin > 0 ? Math.round(cf.totalPauseMin) + 'm paused' : 'never paused';
+
+      metrics.forEach(function (mt, mi) {
+        var cx = padL + mi * colW;
+        var val = cf[mt.key];
+        var bw = Math.max(2, (val / mt.max) * barMaxW);
+        el('rect', { x: cx, y: y + 14, width: bw, height: 18, rx: 2, fill: col }, svg);
+        var txt = mt.unit === 'm' ? val.toFixed(1) + 'm' : (mt.unit === '%' ? val.toFixed(0) + '%' : Math.round(val));
+        el('text', { x: cx + bw + 5, y: y + 27, fill: c.textB, 'font-size': 10.5 }, svg).textContent = txt;
+      });
+    });
+
+    var rw = cfs.find(function (x) { return x.policyId === 'bayesian_p80'; });
+    var no = cfs.find(function (x) { return x.policyId === 'none'; });
+    var rm = cfs.find(function (x) { return x.policyId === 'rolling_mean'; });
+    document.getElementById('throttle_draws').innerHTML =
+      '<span>Unthrottled P95 <b class="c">' + fmtM(no.offPremiseP95DurationMin, 1) + '</b></span>' +
+      '<span>Rolling gate P95 <b class="st">' + fmtM(rm.offPremiseP95DurationMin, 1) + '</b> (' + Math.round(rm.totalPauseMin) + 'm paused)</span>' +
+      '<span>ReadyWindow P95 <b class="s">' + fmtM(rw.offPremiseP95DurationMin, 1) + '</b> (' + Math.round(rw.totalPauseMin) + 'm paused)</span>' +
+      '<span>RW late rate <b class="a">' + fmtP(rw.offPremiseLateRatePct, 1) + '</b></span>';
+  }
+
+  function renderAll() {
+    renderLive();
+    renderPosterior();
+    renderBench();
+    renderPareto();
+    renderThrottle();
+  }
+
+  renderAll();
+  document.addEventListener('a11ychange', renderAll);
+})();
+</script>
+
+<!-- orbitope:a11y-control script — pairs with the button above. -->
+<script>
+(function(){
+  var KEY='orbitope-a11y', root=document.documentElement, btn=document.getElementById('a11yBtn');
+  function stored(){ try{ return localStorage.getItem(KEY); }catch(e){ return null; } }
+  function apply(on,persist){
+    if(on) root.setAttribute('data-a11y',''); else root.removeAttribute('data-a11y');
+    if(btn) btn.setAttribute('aria-pressed',on?'true':'false');
+    if(persist){ try{ localStorage.setItem(KEY,on?'on':'off'); }catch(e){} }
+    document.dispatchEvent(new CustomEvent('a11ychange',{detail:{on:on}}));
+  }
+  var pref=stored();
+  apply(pref==='on',false);
+  if(btn) btn.addEventListener('click',function(){ apply(!root.hasAttribute('data-a11y'),true); });
+})();
+</script>
+
+<!-- orbitope:engagement:start -->
+<script>
+/*
+ * Engagement events. GA4's enhanced measurement gives a pageview and a single
+ * scroll event at 90%. For articles whose argument is made by interactive
+ * figures, that cannot tell "bounced at the first chart" from "read it and
+ * played with every widget". These three events answer that and nothing more.
+ * No library, no per-page config, no identifiers.
+ */
+(function () {
+  if (typeof window.gtag !== 'function') return
+  var sent = {}
+  function once(name, params) {
+    var key = name + ':' + ((params && (params.id || params.percent)) || '')
+    if (sent[key]) return
+    sent[key] = 1
+    window.gtag('event', name, params || {})
+  }
+  var marks = [25, 50, 75]
+  var hit = {}
+  var sentinel = null
+  function addSentinel() {
+    if (!document.body || sentinel) return
+    sentinel = document.createElement('div')
+    sentinel.setAttribute('aria-hidden', 'true')
+    sentinel.style.cssText = 'height:1px;width:100%;margin:0;padding:0;pointer-events:none'
+    document.body.appendChild(sentinel)
+  }
+  if (document.readyState === 'loading') addEventListener('DOMContentLoaded', addSentinel)
+  else addSentinel()
+  addEventListener('scroll', function () {
+    var doc = document.documentElement
+    var max = doc.scrollHeight - window.innerHeight
+    if (max > 0) {
+      var pct = (window.scrollY / max) * 100
+      for (var i = 0; i < marks.length; i++) {
+        var m = marks[i]
+        if (pct >= m && !hit[m]) { hit[m] = 1; once('read_depth', { percent: m }) }
+      }
+    }
+    if (sentinel && !hit[100] && sentinel.getBoundingClientRect().top <= window.innerHeight) {
+      hit[100] = 1; once('read_depth', { percent: 100 })
+    }
+  }, { passive: true })
+  function widgetId(el) {
+    var box = el.closest('figure, .fig, .figure, .widget, .wide, section[id], div[id]')
+    return (box && (box.id || box.getAttribute('data-widget'))) || el.id || el.tagName.toLowerCase()
+  }
+  var types = ['pointerdown', 'input', 'change']
+  for (var t = 0; t < types.length; t++) {
+    addEventListener(types[t], function (e) {
+      var el = e.target
+      if (!(el instanceof Element)) return
+      if (!el.closest('canvas, svg, input, select, button, [role="slider"]')) return
+      once('widget_interact', { id: String(widgetId(el)).slice(0, 90) })
+    }, { passive: true, capture: true })
+  }
+  addEventListener('click', function (e) {
+    if (!(e.target instanceof Element)) return
+    var a = e.target.closest('a.xref')
+    if (a) window.gtag('event', 'crosslink_click', { link_url: a.href })
+  }, { capture: true })
+})()
+</script>
+<!-- orbitope:engagement:end -->
+</body>
+</html>
