@@ -259,7 +259,7 @@
   <div class="eyebrow">The setup</div>
   <h2>What a POS sees, and what it misses.</h2>
   <p>If you order takeout on Friday night, the restaurant's point-of-sale system usually logs two timestamps per ticket: when the ticket entered the kitchen, and when somebody tapped the bump screen at the pass. It also stores the menu items, quantities, modifiers, and a rough category or station tag.</p>
-  <p>Inside the kitchen, a bunch of things happen that never appear in that log. Food cooks in parallel across three stations (grill, fryer and deck oven, and cold prep), and the bag waits on whichever station finishes last (<code>max()</code> across stations, rather than adding every item together). Multiple items on the same station batch together at different rates. On a normal shift, a grill flattop batches extra burgers cheaply (true batching overhead 0.30), while cold assembly is mostly sequential (0.72). Then you add right-skewed cooking variance, occasional dropped plates or refires, forgotten late bumps on the screen, and cooks bumping tickets early to keep their average ticket-time metric looking good.</p>
+  <p>Inside the kitchen, a bunch of things happen that never appear in that log. Food cooks in parallel across three stations (grill, fryer and deck oven, and cold prep), and the order cannot go out until the slowest station finishes (<code>max()</code> across stations). Multiple items on the same station batch together at different rates. On a normal shift, a grill flattop batches extra burgers cheaply (true batching overhead 0.30), while cold assembly is mostly sequential (0.72). Then you add right-skewed cooking variance, occasional dropped plates or refires, forgotten late bumps on the screen, and cooks bumping tickets early to keep their average ticket-time metric looking good.</p>
   <p>I wanted to see how close you can get to real readiness times using only that POS log, without asking staff for manual timers or headcount updates. The simulator below runs seven scenarios with seeded randomness, so every estimator sees the exact same orders. Click any dot on the chart to inspect why that ticket landed early or late.</p>
 </section>
 
@@ -341,7 +341,7 @@
 <!-- 3. BENCHMARKS & HONEST FAILURES -->
 <section class="beat">
   <div class="eyebrow">Benchmarks and weak spots</div>
-  <h2>Six estimators, and three places zero-config breaks.</h2>
+  <h2>Six estimators, and four places zero-config breaks.</h2>
   <p>To benchmark this fairly, I compared ReadyWindow against five other estimators. At the bottom are three naive rules: a fixed 16-minute quote, a trailing 20-order rolling mean, and an additive item sum that ignores parallelism and queues. At the top are two models with privileged live sensors the POS never has: a Full-Info model with live cook speed and physical queue sensors (using slightly drifted recipe-book times), and a Theoretical Oracle that knows the exact hidden physics and sets the irreducible noise floor.</p>
   <p>On the Friday 3P Rush scenario (14 SKUs, 2.5× burst, 4% refires, 10% late bumps, 4% early bumps), Cold-Start ReadyWindow cuts MAE from 7.02m (rolling mean) down to 4.13m, closing 62% of the gap to the Oracle floor (2.33m). Loading 14 days of offline priors drops that further to 3.29m (7 days hits 2.87m on the same seed), compared to 2.66m for Full-Info telemetry.</p>
 </section>
@@ -415,9 +415,9 @@
   <p>However, the POS-only approach falls short in four places:</p>
   <ul>
     <li><b>Cook walkout lag.</b> When throughput drops to 52% mid-shift, Full-Info knows immediately and holds first-18-minute shift-shock MAE at 3.05m. ReadyWindow hits 16.17m (better than rolling mean's 24.25m, but still rough) because a POS log cannot detect a missing cook until tickets run overdue or bump late.</li>
-    <li><b>Adversarial POS bias does not disappear with more history.</b> When diner-facing categories mix fast and slow food, ~15% of station tags are wrong, and the kitchen really runs 4/4/3 cooks instead of the assumed 5/5/3, offline item MAE climbs from 0.67m to 1.92m and 90% interval coverage falls to 60.3%. Even at 30 days (2,544 training tickets), item MAE stays at 1.78m and shift MAE stays at 6.08m. Structural misspecification leaves a bias that extra rows will not fix.</li>
-    <li><b>Cold-station batching stays blind on Day 1.</b> On a single cold-start shift, grill and fryer govern almost every multi-item ticket, so <code>β_grill</code> moves to 0.36 (true 0.30, 8 observations) and <code>β_fryer</code> moves to 0.48 (true 0.42, 4 observations). Meanwhile <code>β_cold</code> gets 0 observations and stays stuck at the 0.45 prior while truth is 0.72.</li>
-    <li><b>Outlier detection is fuzzy.</b> The Student-t weights keep parameter means from getting dragged around by forgotten taps, but raw outlier recall only lands around 33% to 52% (precision 19% to 56%). A +2.5 minute late tap overlaps heavily with normal right-skewed cooking variance.</li>
+    <li><b>Adversarial POS bias does not disappear with more history.</b> When diner-facing categories mix fast and slow food, ~15% of station tags are wrong, and the kitchen runs 4/4/3 cooks instead of the assumed 5/5/3, offline item MAE climbs from 0.67m to 1.92m and 90% interval coverage falls to 60.3%. Even at 30 days (2,544 training tickets), item MAE stays at 1.78m and shift MAE stays at 6.08m. Structural misspecification leaves a bias that extra rows will not fix.</li>
+    <li><b>Cold-station batching stays at the prior on Day 1.</b> On a single cold-start shift, grill and fryer govern almost every multi-item ticket, so <code>β_grill</code> moves to 0.36 (true 0.30, 8 observations) and <code>β_fryer</code> moves to 0.48 (true 0.42, 4 observations). Meanwhile <code>β_cold</code> gets 0 observations and stays stuck at the 0.45 prior while truth is 0.72.</li>
+    <li><b>Outlier flags have moderate recall.</b> The Student-t weights keep parameter means from shifting wildly on forgotten taps, but raw outlier recall only lands around 33% to 52% (precision 19% to 56%). A +2.5 minute late tap overlaps heavily with normal right-skewed cooking variance.</li>
   </ul>
 </section>
 
@@ -486,9 +486,9 @@
 <!-- 5. CLOSED-LOOP THROTTLING -->
 <section class="beat">
   <div class="eyebrow win">The practical payoff</div>
-  <h2>Even a rough P80 gate stops the kitchen from melting down.</h2>
+  <h2>Even a rough P80 gate keeps the backlog bounded.</h2>
   <p>Quoting accurately helps when the kitchen can keep up, but during a real rush you sometimes need to pause online intake while dine-in keeps running. To compare policies fairly, I replayed the exact same seeded demand tape four times: no throttle, a naive rolling-mean gate, a ReadyWindow P80 gate, and a Full-Info P80 gate. Each gate uses the same pause threshold, a 6-minute minimum hold, and a 0.82 resume ratio so it does not flap on and off.</p>
-  <p>The pause gate handles noisy estimates better than the raw point-error numbers might suggest. On Friday 3P Rush (22m threshold), accepting everything piles up 70 open tickets and pushes off-premise P95 to 118.8m (dine-in hits 115.6m). The naive rolling-mean gate stays paused for 171 minutes, turns away nearly half of online orders, and still lets off-premise P95 climb to 68.6m because it reacts late and stays paused long after the burst clears.</p>
+  <p>The pause gate still works well even when point errors are large. On Friday 3P Rush (22m threshold), accepting everything piles up 70 open tickets and pushes off-premise P95 to 118.8m (dine-in hits 115.6m). The naive rolling-mean gate stays paused for 171 minutes, turns away nearly half of online orders, and still lets off-premise P95 climb to 68.6m because it reacts late and stays paused long after the burst clears.</p>
   <p>ReadyWindow P80 pauses for 101 minutes, keeps 50.0% of online orders, caps the backlog at 16 open tickets, and holds off-premise P95 at 29.7m (dine-in 35.4m). Full-Info P80 keeps more volume (58.5% retained, 69 minutes paused), while its tail wait lands in the same range (30.5m off-premise P95). Even in the Adversarial POS scenario with wrong server counts and noisy categories, ReadyWindow retains 61.1% and holds off-premise P95 to 31.9m, close to Full-Info (60.3% retained, 30.8m P95).</p>
 </section>
 
@@ -512,7 +512,7 @@
   </div>
   <svg id="throttle_svg" class="chart" viewBox="0 0 880 295" role="img" aria-label="Grouped comparison of four closed-loop online intake pause policies across off-premise P95 wait, dine-in P95 wait, maximum open ticket backlog, and percentage of online orders retained."></svg>
   <div class="draws" id="throttle_draws"></div>
-  <figcaption class="cap">Every bar re-runs the full discrete-event kitchen with the same arrival times, baskets, modifiers, and cooking draws. Dine-in tickets always enter; paused online orders are diverted instead of piling onto the line.</figcaption>
+  <figcaption class="cap">Every bar re-runs the full discrete-event kitchen with the same arrival times, baskets, modifiers, and cooking draws. Dine-in tickets always enter, and the simulator diverts paused online orders instead of letting them pile onto the line.</figcaption>
 </figure>
 
 <div class="rule"></div>
@@ -521,14 +521,14 @@
 <section class="beat">
   <div class="eyebrow">Limitations and future work</div>
   <h2>What I did not build yet.</h2>
-  <p>Everything here runs on a simulator I wrote myself, so the real test is still ahead. If you want to try a model like this against real Square, Toast, or Olo data, a few gaps stand out right away:</p>
+  <p>Everything here runs on a simulator I wrote myself, so the real test is still ahead. If you want to try a model like this against real Square, Toast, or Olo data, a few gaps remain:</p>
   <ul>
-    <li><b>Stay out of the checkout path.</b> Run the online filter as a small sidecar reading POS webhooks asynchronously and pushing prep-time updates on a 45 to 60 second loop. If it falls over, the POS keeps accepting orders on the last safe quote.</li>
+    <li><b>Stay out of the checkout path.</b> Run the online filter as a small sidecar reading POS webhooks asynchronously and pushing prep-time updates on a 45 to 60 second loop. If it goes down, the POS keeps accepting orders on the last safe quote.</li>
     <li><b>Learn station routing from co-occurrence.</b> The Adversarial POS test showed that wrong static station tags create bias that 30 days of data will not erase. A real deployment probably needs to infer or audit station groupings directly from ticket residuals instead of trusting diner-facing menu categories.</li>
     <li><b>Test real shift patterns and prep-lead rules.</b> The simulator has fixed server counts per shift, one random walk for global speed, and no fire-later coursing UI. Real kitchens also have Friday regulars, equipment failures, and catering drops that enter hours early.</li>
     <li><b>Watch the cold station prior.</b> If a station rarely governs multi-item tickets, its batching parameter stays near the prior. Borrowing weakly across stations or running periodic multi-item checks would help.</li>
   </ul>
-  <p>This sits in the same neighborhood as <a class="xref" href="https://orbitope.com/RLevator/">RLevator</a>, another dispatch-under-uncertainty sandbox I built earlier. If you have worked on restaurant KDS data or have ideas for fixing station misrouting from bump logs alone, I would be glad to hear them.</p>
+  <p>This is similar to <a class="xref" href="https://orbitope.com/RLevator/">RLevator</a>, another dispatch sandbox I built earlier. If you have worked on restaurant KDS data or have ideas for fixing station misrouting from bump logs alone, I would be glad to hear them.</p>
 </section>
 
 <footer class="outro">
