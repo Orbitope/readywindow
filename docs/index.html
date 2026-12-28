@@ -202,6 +202,17 @@
   .callout b{color:var(--text-bright);font-weight:500}
 
   .tbl-wrap{overflow-x:auto;margin:22px auto;max-width:740px;padding:0 24px}
+  .fig-tbl-wrap{overflow-x:auto;border-top:1px solid var(--border);background:var(--fig-bg)}
+  .fig-tbl-wrap table.cmp{border:none;font-size:11.5px;min-width:560px}
+  .fig-tbl-wrap table.cmp td,.fig-tbl-wrap table.cmp th{padding:7px 12px}
+  .fig-tbl-wrap .in-ci{color:var(--sage)} .fig-tbl-wrap .miss-ci{color:var(--coral)}
+  .bayes-box{max-width:680px;margin:18px auto 22px;padding:0 24px}
+  .bayes-card{background:var(--surface);border:1px solid var(--border);border-radius:6px;overflow:hidden}
+  .bayes-row{padding:12px 16px;border-bottom:1px solid var(--border)}
+  .bayes-row:last-child{border-bottom:none}
+  .bayes-row .btitle{font-family:var(--font-display);font-weight:600;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--amber-bright);margin-bottom:4px}
+  .bayes-row .bmath{font-size:12px;color:var(--steel-bright);margin-bottom:5px;overflow-x:auto}
+  .bayes-row p{font-size:13px;color:var(--text-primary);margin:0;line-height:1.6}
   table.cmp{border-collapse:collapse;width:100%;font-size:12px;min-width:540px;background:var(--fig-bg);border:1px solid var(--border)}
   table.cmp th,table.cmp td{padding:9px 11px;text-align:left;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}
   table.cmp thead th{color:var(--text-muted);font-weight:500;letter-spacing:.05em;text-transform:uppercase;font-size:10px;background:var(--surface)}
@@ -232,6 +243,7 @@
     .fig{margin:22px 12px}
     .beat{padding:8vh 18px 2vh}
     .tbl-wrap{padding:0 12px}
+    .bayes-box{padding:0 12px}
     .stats{padding:0 12px}
     .callout{margin:18px 12px}
     .wdg-head{font-size:11px;padding:10px 12px}
@@ -342,26 +354,51 @@
 
 <!-- BEAT 3: LEARNING DISH TIMES -->
 <section class="beat">
-  <div class="eyebrow">Step 3 · Learning the menu</div>
-  <h2>Figuring out cook times from messy past orders.</h2>
-  <p>To beat the rolling average without asking the chef to type in every recipe, we first need to know how long each dish takes on an empty line, how much each special request adds, and how much overlap happens when items share a station.</p>
-  <p>One ticket by itself cannot tell you that. If a burger, fries, and "well done" finish in 18 minutes, you do not know which piece took how long. Across hundreds of past orders where those dishes show up in different combinations, though, you can solve for all of them together. Running that full solve each time an order arrives during dinner would be too slow, so ReadyWindow splits the job into a <b>nightly batch fit</b> over the last 3 to 30 days of orders and a fast <b>live tracker</b> during dinner (covered in Step 4).</p>
-  <p>Three ideas keep the nightly fit from getting tripped up by real restaurant logs:</p>
-  <ol>
-    <li><b>Start with a neutral guess and borrow from neighbors.</b> Before looking at any data, every dish starts at the same neutral guess (6.8 minutes), every modifier starts at 0 extra minutes, and every station's extra-item batching cost starts at 45%. On a 54-dish menu, a popular burger appears hundreds of times, while a dry-aged ribeye might show up only a handful of times in two weeks (and never alone on a ticket). Taking a simple average of solo-dish orders either has zero data or overreacts to one weird night. Grouping dishes by menu category lets rare dishes borrow from similar dishes until they gather enough orders of their own (statisticians call this <b>hierarchical pooling</b>).</li>
-    <li><b>Shrink extreme screen taps.</b> If someone forgets to tap a finished order for 12 minutes, a standard average gets pulled way too high. ReadyWindow uses heavy-tailed weights (called <b>Student-t</b> weights) that automatically reduce the pull of extreme outliers in both directions: late forgotten taps and early taps.</li>
-    <li><b>Track a 90% uncertainty range for every parameter.</b> For every dish, modifier, and batching rate, the nightly fit outputs both a best guess and a <b>90% range</b> that starts wide when we have few orders and narrows as data comes in.</li>
-  </ol>
-  <p>Try switching from the 14-dish menu to the 54-dish menu below, or click <b>Messy tags</b> to see what happens when the register uses diner-facing menu groups (mixing fast salads with slow octopus under "Shareables") and sends roughly 15% of dishes to the wrong station tag.</p>
+  <div class="eyebrow">Step 3 · The Bayesian model</div>
+  <h2>How the model learns cook times from messy past orders.</h2>
+  <p>To beat the rolling average without asking the chef to type in every recipe, we first need to infer three hidden numbers from past tickets: how long each dish takes on an empty line, how much each modifier adds, and each station's extra-item batching rate.</p>
+  <p>One ticket by itself cannot separate those pieces. If a burger, fries, and "well done" finish in 18 minutes, you do not know which part took how long. Across hundreds of past orders where dishes show up in different combinations, though, you can solve for all of them together. Running that full solve each time an order arrives during dinner would be too slow, so ReadyWindow splits the job into a <b>nightly Bayesian fit</b> over the last 3 to 30 days of orders and a fast <b>live tracker</b> during dinner (covered in Step 4).</p>
+  <p>A <b>Bayesian model</b> has three parts: a <b>prior</b> (what you believe before seeing data), a <b>likelihood</b> (how your parameters predict the observed tickets), and a <b>posterior</b> (your updated estimate and uncertainty range after combining the prior with the data). Here is the exact model ReadyWindow fits each night:</p>
+</section>
+
+<div class="bayes-box">
+  <div class="bayes-card">
+    <div class="bayes-row">
+      <div class="btitle">1. Priors (starting beliefs before seeing orders)</div>
+      <div class="bmath">category μ_c ~ Normal(6.8m) · dish μ_i ~ Normal(μ_c, τ_c²) · modifier Δ_m ~ Normal(0m) · batching β_s ~ Normal(45%)</div>
+      <p>Every dish starts centered on its menu category average rather than floating on its own. Every modifier starts at 0 extra minutes, so harmless notes like "no onion" stay near zero unless tickets repeatedly prove they slow the line down. Every station starts at a neutral 45% batching rate.</p>
+    </div>
+    <div class="bayes-row">
+      <div class="btitle">2. Likelihood (how parameters predict a ticket's cook time)</div>
+      <div class="bmath">predicted active time = max_station( slowest_item + β_s · sum(extra_items) ) + Student-t(ν = 4) error</div>
+      <p>For each past order, the model subtracts estimated line wait and bagging time, then compares the remaining active cook time against the slowest station's predicted time. Using a heavy-tailed <b>Student-t</b> error curve instead of a standard bell curve automatically down-weights extreme surprises in both directions (both forgotten late taps and early screen taps).</p>
+    </div>
+    <div class="bayes-row">
+      <div class="btitle">3. Posterior (updated estimates and 90% credible intervals)</div>
+      <div class="bmath">posterior mean + 90% range (from joint fit curvature) → becomes the starting prior for dinner</div>
+      <p>Popular dishes with 100+ orders move tightly to their own data. Rare dishes with 1 to 4 orders stay pulled toward their category average (<b>hierarchical pooling</b>) with a wider 90% range. Those nightly posteriors then load into the live dinner tracker as its starting beliefs.</p>
+    </div>
+  </div>
+</div>
+
+<section class="beat" style="padding-top:1.5vh">
+  <p>How close do the inferred values get to the hidden ground truth? On the clean 54-dish menu after 14 days (1,232 training orders), average dish error is <b>0.67 minutes</b>, modifier error is <b>0.43 minutes</b>, batching error is <b>3.2 percentage points</b>, and <b>85.7%</b> of true parameters sit inside their 90% range:</p>
+  <ul>
+    <li><b>Popular dishes:</b> Double Smash Burger (145 orders) lands at <b>8.0m</b> (90% range 7.2 to 8.8m) vs. true <b>7.4m</b>, while the raw average of solo burger orders is way off at 11.7m from rush noise.</li>
+    <li><b>Rare dishes:</b> Duck Confit Pie appears on only <b>1 order</b> (and 0 solo orders), yet hierarchical pooling puts it at <b>8.7m</b> (6.6 to 10.8m) vs. true <b>9.8m</b>. Across all rare dishes, error drops from 2.85m (raw solo average) to <b>0.84m</b>.</li>
+    <li><b>Modifiers and batching:</b> No Onion / Sauce Side stays right at zero (<b>-0.1m</b> vs. true <b>+0.1m</b>), while Well Done lands at <b>+2.9m</b> vs. true <b>+3.6m</b>. All three stations separate from the 45% prior to <b>32%</b> grill (true 30%), <b>48%</b> fryer (true 42%), and <b>71%</b> cold (true 72%).</li>
+    <li><b>Where it still misses:</b> Dry-Aged Bone-In Ribeye (only 4 orders, 0 solo) gets pulled low toward the steak category average (<b>12.3m</b> vs. true <b>14.2m</b>). Flip to <b>Messy</b> tags below and dish error climbs from 0.67m to <b>1.62m</b> as wrong station labels leak into estimates (even pushing No Onion up to +1.4m).</li>
+  </ul>
+  <p>Toggle the menu size, days of history, and tag cleanliness below to inspect the exact inferred vs. actual numbers.</p>
 </section>
 
 <figure class="fig reveal" id="fig_posterior">
-  <div class="wdg-head"><span>Nightly menu learning · <b>does the estimate hit the hidden truth?</b></span><span class="tag idle" id="post_tag">14 dishes · 14 days</span></div>
+  <div class="wdg-head"><span>Nightly Bayesian fit · <b>inferred values vs. hidden ground truth</b></span><span class="tag idle" id="post_tag">54 dishes · 14 days</span></div>
   <div class="ctl">
     <div class="ctl-group">
       <span>Menu:</span>
-      <button type="button" class="btn on" id="post_m14_btn" aria-pressed="true">14 dishes</button>
-      <button type="button" class="btn" id="post_m54_btn" aria-pressed="false">54 dishes (rare items)</button>
+      <button type="button" class="btn" id="post_m14_btn" aria-pressed="false">14 dishes</button>
+      <button type="button" class="btn on" id="post_m54_btn" aria-pressed="true">54 dishes (rare items)</button>
     </div>
     <div class="ctl-group">
       <span>History:</span>
@@ -377,13 +414,14 @@
     </div>
   </div>
   <div class="legend">
-    <span class="leg-item"><span class="leg-swatch" style="background:var(--amber-bright)"></span>Our estimate + 90% range</span>
+    <span class="leg-item"><span class="leg-swatch" style="background:var(--amber-bright)"></span>Posterior mean + 90% range</span>
     <span class="leg-item"><span class="leg-dot" style="background:var(--steel-bright)"></span>Raw solo-order average</span>
     <span class="leg-item"><span class="leg-swatch" style="background:var(--sage);height:10px;width:3px"></span>Hidden truth</span>
   </div>
-  <svg id="post_svg" class="chart" viewBox="0 0 880 390" role="img" aria-label="Plot comparing our learned estimate and 90 percent range against raw solo-order averages and hidden ground truth for dishes, modifiers, and station batching costs."></svg>
+  <svg id="post_svg" class="chart" viewBox="0 0 880 415" role="img" aria-label="Plot comparing Bayesian posterior estimates and 90 percent ranges against raw solo-order averages and hidden ground truth for dishes, modifiers, and station batching costs."></svg>
+  <div class="fig-tbl-wrap" id="post_table"></div>
   <div class="draws" id="post_draws"></div>
-  <figcaption class="cap">When the green truth tick sits inside the amber bar, our 90% range captured it. A coral bar means the range missed. On the clean 54-dish menu at 14 days (1,232 training orders), rare dishes drop from 2.85m error (raw solo average) to 0.84m by borrowing from their menu category. On messy tags, wrong station labels create bias that extra days do not fix.</figcaption>
+  <figcaption class="cap">When the green truth tick sits inside the amber bar, the 90% credible interval captured it; a coral bar means the interval missed. The table underneath prints the exact inferred, actual, and raw solo-order numbers for every row plotted above.</figcaption>
 </figure>
 
 <div class="rule"></div>
@@ -942,8 +980,8 @@
       '<span>Oracle floor (impossible cheat) <b>' + fmtM(bm.oracle.maeMin, 2) + '</b></span>';
   }
 
-  // ── FIGURE 3: Nightly Menu Learning (Forest Plot) ──────────────────────
-  var postState = { menuProfile: 'compact_14', historyDays: 14, adversarial: false };
+  // ── FIGURE 3: Nightly Menu Learning (Forest Plot + Inferred vs Actual Table) ──
+  var postState = { menuProfile: 'longtail_54', historyDays: 14, adversarial: false };
   function syncPostButtons() {
     document.getElementById('post_m14_btn').classList.toggle('on', postState.menuProfile === 'compact_14');
     document.getElementById('post_m14_btn').setAttribute('aria-pressed', String(postState.menuProfile === 'compact_14'));
@@ -992,8 +1030,8 @@
       : ['smash_burger', 'truffle_fries', 'ribeye_steak', 'salmon_plate', 'tuna_crudo', 'well_done', 'no_garnish', 'beta_grill', 'beta_fryer', 'beta_cold'];
     var rows = pickIds.map(function (id) { return byId[id]; }).filter(Boolean);
 
-    var W = 880, padL = 215, padR = 88, innerW = W - padL - padR, topY = 30, rowH = 32;
-    function xMin(v) { return padL + (Math.max(-0.5, Math.min(16.5, v)) + 0.5) / 17.0 * innerW; }
+    var W = 880, padL = 210, padR = 148, innerW = W - padL - padR, topY = 30, rowH = 34;
+    function xMin(v) { return padL + (Math.max(-1.0, Math.min(16.5, v)) + 1.0) / 17.5 * innerW; }
     function xBeta(v) { return padL + Math.max(0, Math.min(1, v)) * innerW; }
 
     var splitY = topY + 7 * rowH - 2;
@@ -1010,6 +1048,12 @@
     });
     el('text', { x: padL - 12, y: topY + rows.length * rowH + 22, fill: c.muted, 'font-size': 9.5, 'text-anchor': 'end' }, svg).textContent = 'EXTRA-ITEM BATCHING %';
 
+    function fmtVal(r, v) {
+      if (v === null || v === undefined) return 'no solo';
+      if (r.unit === 'ratio') return Math.round(v * 100) + '%';
+      return (r.kind === 'modifier' && v >= 0 ? '+' : '') + v.toFixed(1) + 'm';
+    }
+
     rows.forEach(function (r, idx) {
       var cy = topY + idx * rowH + (idx >= 7 ? 18 : 8);
       var xf = r.unit === 'ratio' ? xBeta : xMin;
@@ -1021,15 +1065,38 @@
         el('circle', { cx: xf(r.rawEmpiricalMean), cy: cy, r: 3.4, fill: c.steelB, stroke: c.figBg, 'stroke-width': 1 }, svg);
       }
       el('circle', { cx: xf(r.posteriorMean), cy: cy, r: 4.4, fill: r.insideCi90 ? c.amberB : c.coral, stroke: c.figBg, 'stroke-width': 1 }, svg);
-      var obsTxt = r.kind === 'item' && r.rawEmpiricalMean === null ? r.observations + ' (0 solo)' : r.observations + ' orders';
-      el('text', { x: W - padR + 8, y: cy + 3.5, fill: c.muted, 'font-size': 9.5 }, svg).textContent = obsTxt;
+      var lblRight = fmtVal(r, r.posteriorMean) + ' (real ' + fmtVal(r, r.trueValue) + ')';
+      el('text', { x: W - padR + 8, y: cy + 3.5, fill: r.insideCi90 ? c.text : c.coral, 'font-size': 9.5 }, svg).textContent = lblRight;
     });
+
+    // Live inferred-vs-actual table
+    var tblRows = rows.map(function (r) {
+      var est = fmtVal(r, r.posteriorMean);
+      var ci = '[' + fmtVal(r, r.ciLow) + ', ' + fmtVal(r, r.ciHigh) + ']';
+      var real = fmtVal(r, r.trueValue);
+      var raw = r.kind === 'item' ? fmtVal(r, r.rawEmpiricalMean) : '—';
+      var err = r.unit === 'ratio' ? Math.round(r.absError * 100) + ' pp' : r.absError.toFixed(2) + 'm';
+      var cls = r.insideCi90 ? 'in-ci' : 'miss-ci';
+      return '<tr>' +
+        '<th>' + esc(friendlyParamName(r)) + '</th>' +
+        '<td class="num">' + r.observations + '</td>' +
+        '<td class="num">' + esc(est) + ' <span style="color:var(--text-muted)">' + esc(ci) + '</span></td>' +
+        '<td class="num">' + esc(real) + '</td>' +
+        '<td class="num" style="color:var(--text-muted)">' + esc(raw) + '</td>' +
+        '<td class="num ' + cls + '">' + esc(err) + '</td>' +
+      '</tr>';
+    }).join('');
+    document.getElementById('post_table').innerHTML =
+      '<table class="cmp"><thead><tr>' +
+      '<th>Parameter</th><th class="num">Orders</th><th class="num">Inferred (90% range)</th><th class="num">Actual</th><th class="num">Raw solo avg</th><th class="num">Error</th>' +
+      '</tr></thead><tbody>' + tblRows + '</tbody></table>';
 
     var m = report.metrics;
     document.getElementById('post_draws').innerHTML =
       '<span>Training orders <b>' + m.trainTickets + '</b></span>' +
       '<span>Avg dish error <b class="a">' + fmtM(m.itemMaeMin, 2) + '</b></span>' +
       '<span>Rare-dish error: ours <b class="s">' + fmtM(m.longTailBayesMaeMin, 2) + '</b> vs raw <b class="st">' + fmtM(m.longTailRawMaeMin, 2) + '</b></span>' +
+      '<span>Mod error <b>' + fmtM(m.modifierMaeMin, 2) + '</b></span>' +
       '<span>True values inside 90% range <b>' + fmtP(m.ci90CoveragePct, 1) + '</b></span>';
   }
 
