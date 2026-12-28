@@ -365,17 +365,17 @@
   <div class="bayes-card">
     <div class="bayes-row">
       <div class="btitle">1. Priors (starting beliefs before seeing orders)</div>
-      <div class="bmath">category μ_c ~ Normal(6.8m) · dish μ_i ~ Normal(μ_c, τ_c²) · modifier Δ_m ~ Normal(0m) · batching β_s ~ Normal(45%)</div>
-      <p>Every dish starts centered on its menu category average rather than floating on its own. Every modifier starts at 0 extra minutes, so harmless notes like "no onion" stay near zero unless tickets repeatedly prove they slow the line down. Every station starts at a neutral 45% batching rate.</p>
+      <div class="bmath">category_mean ~ Normal(6.8m) · dish_time ~ Normal(category_mean, spread) · modifier_add ~ Normal(0m) · batching_pct ~ Normal(45%)</div>
+      <p>Every dish starts centered on its menu category average. Every modifier starts at 0 extra minutes, so harmless notes like "no onion" stay near zero unless tickets repeatedly prove they slow the line down. Every station starts at a neutral 45% batching rate.</p>
     </div>
     <div class="bayes-row">
       <div class="btitle">2. Likelihood (how parameters predict a ticket's cook time)</div>
-      <div class="bmath">predicted active time = max_station( slowest_item + β_s · sum(extra_items) ) + Student-t(ν = 4) error</div>
-      <p>For each past order, the model subtracts estimated line wait and bagging time, then compares the remaining active cook time against the slowest station's predicted time. Using a heavy-tailed <b>Student-t</b> error curve instead of a standard bell curve automatically down-weights extreme surprises in both directions (both forgotten late taps and early screen taps).</p>
+      <div class="bmath">predicted_cook = max_station( slowest_item + batching_pct · sum(extra_items) ) + Student-t(df = 4) error</div>
+      <p>For each past order, the model subtracts estimated line wait and bagging time, then compares the remaining active cook time against the slowest station's predicted time. Using a heavy-tailed <b>Student-t</b> error curve (with 4 degrees of freedom, giving much heavier tails than a normal bell curve) automatically down-weights extreme surprises in both directions: forgotten late taps and early screen taps.</p>
     </div>
     <div class="bayes-row">
       <div class="btitle">3. Posterior (updated estimates and 90% credible intervals)</div>
-      <div class="bmath">posterior mean + 90% range (from joint fit curvature) → becomes the starting prior for dinner</div>
+      <div class="bmath">posterior mean + 90% range (from how tightly the data pins down each parameter) → starting prior for dinner</div>
       <p>Popular dishes with 100+ orders move tightly to their own data. Rare dishes with 1 to 4 orders stay pulled toward their category average (<b>hierarchical pooling</b>) with a wider 90% range. Those nightly posteriors then load into the live dinner tracker as its starting beliefs.</p>
     </div>
   </div>
