@@ -250,7 +250,7 @@
 <header class="hero">
   <div class="kicker">ReadyWindow · Bayesian Queueing</div>
   <h1>When will the food <span class="accent">actually be ready</span>?</h1>
-  <p class="sub">Delivery apps need a prep time quote the second an order lands, but most kitchens do not maintain per-item cook timers, modifier tables, or live shift logs. I built a deterministic kitchen simulator and a Bayesian queueing estimator that works from <b>POS arrival and bump timestamps alone</b>. Every chart and simulation below runs live in your browser.</p>
+  <p class="sub">Delivery apps need a prep time quote the second an order lands, but most kitchens do not keep per-item cook timers, modifier tables, or live shift logs. I built a deterministic kitchen simulator and played around with a Bayesian queueing estimator that reads <b>POS arrival and bump timestamps alone</b>. Every chart and simulation below runs live in your browser.</p>
   <div class="scroll-cue">scroll</div>
 </header>
 
@@ -259,8 +259,8 @@
   <div class="eyebrow">The setup</div>
   <h2>What a POS sees, and what it misses.</h2>
   <p>If you order takeout on Friday night, the restaurant's point-of-sale system usually logs two timestamps per ticket: when the ticket entered the kitchen, and when somebody tapped the bump screen at the pass. It also stores the menu items, quantities, modifiers, and a rough category or station tag.</p>
-  <p>Inside the kitchen, a bunch of things happen that never appear in that log. Food cooks in parallel across three stations (grill, fryer and deck oven, and cold prep), and the bag waits on the slowest station (<code>max()</code> across stations, instead of adding every item together). Multiple items on the same station batch together at different rates. On a normal shift, a grill flattop batches extra burgers cheaply (true batching overhead 0.30), while cold assembly is mostly sequential (0.72). Then you add right-skewed cooking variance, occasional dropped plates or refires, forgotten late bumps on the screen, and cooks bumping tickets early to keep their average ticket-time metric looking good.</p>
-  <p>I wanted to see how close you can get to real readiness times if you refuse to ask staff for manual timers or headcount updates. The simulator below runs seven scenarios with seeded randomness, so every estimator sees the exact same orders. Click any dot on the chart to inspect why that ticket landed early or late.</p>
+  <p>Inside the kitchen, a bunch of things happen that never appear in that log. Food cooks in parallel across three stations (grill, fryer and deck oven, and cold prep), and the bag waits on whichever station finishes last (<code>max()</code> across stations, rather than adding every item together). Multiple items on the same station batch together at different rates. On a normal shift, a grill flattop batches extra burgers cheaply (true batching overhead 0.30), while cold assembly is mostly sequential (0.72). Then you add right-skewed cooking variance, occasional dropped plates or refires, forgotten late bumps on the screen, and cooks bumping tickets early to keep their average ticket-time metric looking good.</p>
+  <p>I wanted to see how close you can get to real readiness times using only that POS log, without asking staff for manual timers or headcount updates. The simulator below runs seven scenarios with seeded randomness, so every estimator sees the exact same orders. Click any dot on the chart to inspect why that ticket landed early or late.</p>
 </section>
 
 <figure class="fig reveal" id="fig_live">
@@ -296,12 +296,12 @@
 <section class="beat">
   <div class="eyebrow">How it infers the kitchen</div>
   <h2>Split the math into nightly and live.</h2>
-  <p>Running a full joint model (something like PyMC or NumPyro) directly inside a live delivery webhook would be slow, and updating items one ticket at a time from Day 1 runs into correlation problems when a burger, fries, and a modifier arrive together. So I split ReadyWindow into two pieces that match how a real restaurant operates.</p>
+  <p>Running a full joint model (something like PyMC or NumPyro) directly inside a live delivery webhook would be slow, and updating items one ticket at a time from Day 1 gets messy when a burger, fries, and a modifier arrive together (it is hard to tell which one caused a slow ticket). So I split ReadyWindow into two pieces that match how a real restaurant operates.</p>
   <ol>
     <li><b>Offline joint fit (nightly).</b> Take 3 to 30 days of historical POS tickets and fit all item means, modifier additions, and per-station batching factors (<code>β_grill</code>, <code>β_fryer</code>, <code>β_cold</code>) together using Student-t (<code>ν = 4</code>) iteratively reweighted least squares with a Laplace covariance approximation. Rare items borrow strength from their menu category prior instead of overfitting one or two solo tickets. Two-sided Student-t weights down-weight both forgotten late bumps and premature early bumps.</li>
     <li><b>Online filter (per order).</b> Load the offline posterior JSON as the starting prior and replay recently bumped and currently open tickets across virtual station slots to estimate queue wait. On each new bump, a 1D Kalman filter updates latent log kitchen speed <code>log(s_t)</code>. Overdue open tickets push the speed estimate down slightly before they even bump, and 48 seeded Monte Carlo draws combine queue wait, item uncertainty, speed uncertainty, and LogNormal cook variance into P50, P70, P80, P90, and P95 quotes.</li>
   </ol>
-  <p>Notice the information boundary. The offline fitter and online estimator only read POS arrival times, observed POS bump times, static item tags, and nominal slot assumptions (5 grill, 5 fryer, 3 cold). They never read true cook times, true refires, true queues, or true shift speed.</p>
+  <p>Both stages stay inside a strict information boundary. The offline fitter and online estimator only read POS arrival times, observed POS bump times, static item tags, and nominal slot assumptions (5 grill, 5 fryer, 3 cold). They never read hidden cook times, refires, physical queues, or shift speed.</p>
   <p>Toggle between the 14-SKU core menu and a 54-SKU long-tail menu below, or flip to Adversarial POS to see what happens when the static categories are messy diner-facing groups and ~15% of items point to the wrong station.</p>
 </section>
 
@@ -333,7 +333,7 @@
   </div>
   <svg id="post_svg" class="chart" viewBox="0 0 880 410" role="img" aria-label="Forest plot showing Bayesian posterior estimates and 90 percent credible intervals compared against raw unpooled solo averages and hidden ground truth for menu items, modifiers, and station batching factors."></svg>
   <div class="draws" id="post_draws"></div>
-  <figcaption class="cap">Curated slice of 12 inferred parameters: core staples, rare long-tail dishes, three modifiers (including the near-zero control <code>No Onion / Sauce Side</code>), and the three station batching factors. On the clean 54-SKU menu at 14 days (1,232 training tickets), rare SKUs drop from 2.85m error (raw unpooled solo mean) to 0.84m with hierarchical pooling.</figcaption>
+  <figcaption class="cap">A slice of 12 inferred parameters covering core staples, rare long-tail dishes, three modifiers (including the near-zero control <code>No Onion / Sauce Side</code>), and the three station batching factors. On the clean 54-SKU menu at 14 days (1,232 training tickets), rare SKUs drop from 2.85m error (raw unpooled solo mean) to 0.84m with hierarchical pooling.</figcaption>
 </figure>
 
 <div class="rule"></div>
@@ -342,7 +342,7 @@
 <section class="beat">
   <div class="eyebrow">Benchmarks and weak spots</div>
   <h2>Six estimators, and three places zero-config breaks.</h2>
-  <p>To keep the comparison honest, I put ReadyWindow in a six-model ladder. At the bottom are three naive rules: a fixed 16-minute quote, a trailing 20-order rolling mean, and an additive item sum that ignores parallelism and queues. At the top are two models with privileged live sensors the POS never has: a Full-Info model with live cook speed and physical queue sensors (using slightly drifted recipe-book times), and a Theoretical Oracle that knows the exact hidden physics and sets the irreducible noise floor.</p>
+  <p>To benchmark this fairly, I compared ReadyWindow against five other estimators. At the bottom are three naive rules: a fixed 16-minute quote, a trailing 20-order rolling mean, and an additive item sum that ignores parallelism and queues. At the top are two models with privileged live sensors the POS never has: a Full-Info model with live cook speed and physical queue sensors (using slightly drifted recipe-book times), and a Theoretical Oracle that knows the exact hidden physics and sets the irreducible noise floor.</p>
   <p>On the Friday 3P Rush scenario (14 SKUs, 2.5× burst, 4% refires, 10% late bumps, 4% early bumps), Cold-Start ReadyWindow cuts MAE from 7.02m (rolling mean) down to 4.13m, closing 62% of the gap to the Oracle floor (2.33m). Loading 14 days of offline priors drops that further to 3.29m (7 days hits 2.87m on the same seed), compared to 2.66m for Full-Info telemetry.</p>
 </section>
 
@@ -412,7 +412,7 @@
 </div>
 
 <section class="beat" style="padding-top:2vh">
-  <p>However, there are four places where the POS-only approach clearly falls short:</p>
+  <p>However, the POS-only approach falls short in four places:</p>
   <ul>
     <li><b>Cook walkout lag.</b> When throughput drops to 52% mid-shift, Full-Info knows immediately and holds first-18-minute shift-shock MAE at 3.05m. ReadyWindow hits 16.17m (better than rolling mean's 24.25m, but still rough) because a POS log cannot detect a missing cook until tickets run overdue or bump late.</li>
     <li><b>Adversarial POS bias does not disappear with more history.</b> When diner-facing categories mix fast and slow food, ~15% of station tags are wrong, and the kitchen really runs 4/4/3 cooks instead of the assumed 5/5/3, offline item MAE climbs from 0.67m to 1.92m and 90% interval coverage falls to 60.3%. Even at 30 days (2,544 training tickets), item MAE stays at 1.78m and shift MAE stays at 6.08m. Structural misspecification leaves a bias that extra rows will not fix.</li>
@@ -444,7 +444,7 @@
   </div>
   <svg id="bench_svg" class="chart" viewBox="0 0 880 330" role="img" aria-label="Six-tier model benchmark comparison showing overall MAE, shift-shock MAE, rolling convergence over orders, and P50 to P95 quantile calibration curves."></svg>
   <div class="draws" id="bench_draws"></div>
-  <figcaption class="cap">Switch between overall accuracy, the order-by-order learning curve, and calibration. On the calibration view, a well-calibrated model sits on the diagonal dashed line (80% of tickets finish on or before P80).</figcaption>
+  <figcaption class="cap">Overall MAE, rolling error by order number, and quantile calibration curves. A calibrated model tracks the diagonal dashed line (so 80% of tickets finish on or before P80).</figcaption>
 </figure>
 
 <div class="rule"></div>
@@ -454,8 +454,8 @@
   <div class="eyebrow">Using the uncertainty</div>
   <h2>Why P50 is the wrong delivery quote.</h2>
   <p>Once you have a predictive distribution instead of a single number, what quote should you send to DoorDash or UberEats? If you quote the median (P50), half of your couriers arrive before the bag is sealed. Usually a courier standing in the lobby costs more than a sealed bag sitting on the pickup shelf for an extra two minutes.</p>
-  <p>Say 1 minute of courier wait costs <code>λ</code> times as much as 1 minute of food sitting on the rack. The loss function is <code>λ · max(0, T − T̂) + max(0, T̂ − T)</code>, and the quantile that minimizes expected loss is simply <code>λ / (λ + 1)</code>. At <code>λ = 4</code>, you should quote P80 rather than P50.</p>
-  <p>On the warm 14-day Friday 3P Rush at <code>λ = 4</code>, ReadyWindow at P80 lands 22.2% late, averages 0.84m of courier wait and 3.61m of cold hold, for a composite cost of 6.99. Rolling mean at P80 doubles both mistakes: 1.68m courier wait and 6.83m cold hold (composite cost 13.56), because its wider variance forces a larger safety cushion and still misses sudden bursts. Full-Info reaches 5.70. Drag the cost-weight slider below to see the optimal point slide along each curve.</p>
+  <p>If 1 minute of courier wait costs <code>λ</code> times as much as 1 minute of food sitting on the rack, the loss function is <code>λ · max(0, T − T̂) + max(0, T̂ − T)</code>. The quantile that minimizes expected loss is <code>λ / (λ + 1)</code> (the standard newsvendor rule), so at <code>λ = 4</code> you quote P80 rather than P50.</p>
+  <p>On the warm 14-day Friday 3P Rush at <code>λ = 4</code>, ReadyWindow at P80 lands 22.2% late, averages 0.84m of courier wait and 3.61m of cold hold, for a composite cost of 6.99. Rolling mean at P80 roughly doubles both errors at 1.68m courier wait and 6.83m cold hold (composite cost 13.56), because its wider variance forces a larger safety cushion and still misses sudden bursts. Full-Info reaches 5.70. Drag the cost-weight slider below to see the optimal point slide along each curve.</p>
 </section>
 
 <figure class="fig reveal" id="fig_pareto">
@@ -488,8 +488,8 @@
   <div class="eyebrow win">The practical payoff</div>
   <h2>Even a rough P80 gate stops the kitchen from melting down.</h2>
   <p>Quoting accurately helps when the kitchen can keep up, but during a real rush you sometimes need to pause online intake while dine-in keeps running. To compare policies fairly, I replayed the exact same seeded demand tape four times: no throttle, a naive rolling-mean gate, a ReadyWindow P80 gate, and a Full-Info P80 gate. Each gate uses the same pause threshold, a 6-minute minimum hold, and a 0.82 resume ratio so it does not flap on and off.</p>
-  <p>This is where the zero-config model punches above its point-error numbers. On Friday 3P Rush (22m threshold), accepting everything piles up 70 open tickets and pushes off-premise P95 to 118.8m (dine-in hits 115.6m). The naive rolling-mean gate stays paused for 171 minutes, turns away nearly half of online orders, and still lets off-premise P95 climb to 68.6m because it reacts late and stays paused long after the burst clears.</p>
-  <p>ReadyWindow P80 pauses for 101 minutes, keeps 50.0% of online orders, caps the backlog at 16 open tickets, and holds off-premise P95 at 29.7m (dine-in 35.4m). Full-Info P80 does keep more volume (58.5% retained, 69 minutes paused), but its tail wait is virtually the same (30.5m off-premise P95). Even in the Adversarial POS scenario with wrong server counts and noisy categories, ReadyWindow retains 61.1% and holds off-premise P95 to 31.9m, nearly matching Full-Info (60.3% retained, 30.8m P95).</p>
+  <p>The pause gate handles noisy estimates better than the raw point-error numbers might suggest. On Friday 3P Rush (22m threshold), accepting everything piles up 70 open tickets and pushes off-premise P95 to 118.8m (dine-in hits 115.6m). The naive rolling-mean gate stays paused for 171 minutes, turns away nearly half of online orders, and still lets off-premise P95 climb to 68.6m because it reacts late and stays paused long after the burst clears.</p>
+  <p>ReadyWindow P80 pauses for 101 minutes, keeps 50.0% of online orders, caps the backlog at 16 open tickets, and holds off-premise P95 at 29.7m (dine-in 35.4m). Full-Info P80 keeps more volume (58.5% retained, 69 minutes paused), while its tail wait lands in the same range (30.5m off-premise P95). Even in the Adversarial POS scenario with wrong server counts and noisy categories, ReadyWindow retains 61.1% and holds off-premise P95 to 31.9m, close to Full-Info (60.3% retained, 30.8m P95).</p>
 </section>
 
 <div class="stats">
